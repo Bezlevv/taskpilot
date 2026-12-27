@@ -607,7 +607,7 @@ const pairs: Record<string, [string, string]> = {
     "Виджет работает как отдельная кликонепрозрачная панель: клики проходят сквозь него к панели задач. Закрытие главного окна закрывает и виджет.",
     "The widget is a separate click-through panel: clicks pass through to the taskbar. Closing the main window also closes the widget.",
   ],
-  "settings.version": ["Версия 0.4.0 · замена диспетчера задач Windows", "Version 0.4.0 · Windows Task Manager replacement"],
+  "settings.version": ["Версия 0.5.0 · замена диспетчера задач Windows", "Version 0.5.0 · Windows Task Manager replacement"],
   "settings.src.processes": ["Процессы", "Processes"],
   "settings.src.cores": ["ЦП и ядра", "CPU and cores"],
   "settings.src.mem": ["Память", "Memory"],
@@ -648,6 +648,38 @@ const pairs: Record<string, [string, string]> = {
     "Журнал приложения (taskpilot.log) и файл падений (panic.log) хранятся в папке логов TaskPilot.",
     "Application log (taskpilot.log) and crash file (panic.log) live in the TaskPilot logs folder.",
   ],
+
+  // ---- Process views: list / tree / groups ----
+  "processes.view": ["Вид процессов", "Process view"],
+  "view.list": ["Список", "List"],
+  "view.tree": ["Дерево", "Tree"],
+  "view.groups": ["Группы", "Groups"],
+  "tree.expand_all": ["Развернуть все", "Expand all"],
+  "tree.collapse_all": ["Свернуть все", "Collapse all"],
+  "tree.toggle": ["Свернуть или развернуть ветвь", "Collapse or expand branch"],
+  "ctx.kill_group": ["Завершить все процессы группы ({n})", "End all processes in the group ({n})"],
+  "confirm.group_kill_title": ["Завершить группу процессов?", "End process group?"],
+  "confirm.group_kill_text": [
+    "Все процессы «{name}» ({n} шт.) будут завершены. Несохранённые данные будут потеряны.",
+    "All {n} processes of \"{name}\" will be terminated. Unsaved data will be lost.",
+  ],
+  "confirm.kill_group_ok": ["Завершить все", "End all"],
+  "toast.group_kill_done": ["Завершено процессов: {n}", "Terminated processes: {n}"],
+
+  // ---- EcoQoS and CPU affinity ----
+  "drawer.ecoqos": ["Ограничение энергопотребления (EcoQoS)", "Power throttling (EcoQoS)"],
+  "drawer.ecoqos_desc": [
+    "Включено — Windows замедляет процесс ради экономии энергии (EcoQoS). Выключено — полная производительность.",
+    "On — Windows throttles the process to save power (EcoQoS). Off — full performance.",
+  ],
+  "toast.ecoqos_on": ["EcoQoS включён — процесс переведён в энергосберегающий режим.", "EcoQoS enabled — the process now runs in efficiency mode."],
+  "toast.ecoqos_off": ["EcoQoS выключен — процесс работает на полной производительности.", "EcoQoS disabled — the process runs at full performance."],
+  "drawer.affinity": ["Привязка к ядрам", "CPU affinity"],
+  "drawer.affinity_unavail": ["Недоступно (нет прав доступа к процессу)", "Unavailable (no access to the process)"],
+  "drawer.affinity_hint": ["Выбрано ядер: {n}", "Selected cores: {n}"],
+  "drawer.affinity_all": ["Все ядра", "All cores"],
+  "drawer.affinity_last": ["Нельзя оставить процесс без ядер — выберите хотя бы одно.", "A process needs at least one core — select at least one."],
+  "toast.affinity_changed": ["Привязка к ядрам обновлена.", "CPU affinity updated."],
 };
 
 export const messages: Record<Lang, Record<string, string>> = { ru: {}, en: {} };

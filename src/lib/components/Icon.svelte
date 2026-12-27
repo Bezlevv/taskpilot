@@ -47,6 +47,7 @@
     play: ["M7 4l13 8-13 8z"],
     x: ["M6 6l12 12", "M18 6 6 18"],
     "chevron-down": ["M6 9l6 6 6-6"],
+    "chevron-right": ["M9 6l6 6-6 6"],
     "chevron-up": ["M6 15l6-6 6 6"],
     refresh: [
       "M20 11a8 8 0 0 0-14.9-3",

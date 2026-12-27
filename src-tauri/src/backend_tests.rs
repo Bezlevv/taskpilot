@@ -250,6 +250,41 @@ fn typed_error_codes() {
 }
 
 #[test]
+fn ecoqos_and_affinity_roundtrip() {
+    let me = std::process::id();
+    let gpu = HashMap::new();
+    let before = crate::win::processes::process_details(me, &gpu).expect("details for self");
+    let orig_eco = before.ecoqos_enabled;
+    let orig_aff = before
+        .affinity_cores
+        .clone()
+        .expect("affinity query should work for own process");
+    assert!(!orig_aff.is_empty());
+
+    crate::win::processes::set_ecoqos(me, true).expect("enable ecoqos");
+    let d1 = crate::win::processes::process_details(me, &gpu).expect("details");
+    assert_eq!(d1.ecoqos_enabled, Some(true));
+    crate::win::processes::set_ecoqos(me, false).expect("disable ecoqos");
+    let d2 = crate::win::processes::process_details(me, &gpu).expect("details");
+    assert_eq!(d2.ecoqos_enabled, Some(false));
+
+    crate::win::processes::set_affinity(me, &[0]).expect("set affinity");
+    let d3 = crate::win::processes::process_details(me, &gpu).expect("details");
+    assert_eq!(d3.affinity_cores, Some(vec![0]));
+    crate::win::processes::set_affinity(me, &orig_aff).expect("restore affinity");
+    let d4 = crate::win::processes::process_details(me, &gpu).expect("details");
+    assert_eq!(d4.affinity_cores, Some(orig_aff.clone()));
+
+    if let Some(e) = orig_eco {
+        let _ = crate::win::processes::set_ecoqos(me, e);
+    }
+
+    assert!(crate::win::processes::set_affinity(me, &[]).is_err());
+    assert!(crate::win::processes::set_affinity(me, &[200]).is_err());
+    assert!(crate::win::processes::set_ecoqos(4, true).is_err());
+}
+
+#[test]
 fn apps_listed_and_leftovers_safe() {
     let apps = list_apps();
     println!("installed apps: {}", apps.len());

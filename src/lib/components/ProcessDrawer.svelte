@@ -9,6 +9,7 @@
   import { toast, toastError } from "$lib/toast.svelte";
   import Icon from "./Icon.svelte";
   import Monogram from "./Monogram.svelte";
+  import Toggle from "./Toggle.svelte";
 
   let {
     pid,
@@ -29,6 +30,17 @@
   let priority = $state("");
   let suspending = $state(false);
   let reqId = 0;
+
+  let ecoBusy = $state(false);
+  let ecoKey = $state(0);
+  let affinitySel = $state<number[]>([]);
+  let affinityBusy = $state(false);
+  let logicalCores = $derived(sys.snapshot?.system.logicalCores ?? 0);
+
+  $effect(() => {
+    const a = details?.affinityCores;
+    affinitySel = a ? [...a] : [];
+  });
 
   let live = $derived(proc && pid !== null && proc.pid === pid ? proc : null);
   let name = $derived(live?.name ?? details?.name ?? t("common.process"));
@@ -102,6 +114,52 @@
     } finally {
       suspending = false;
     }
+  }
+
+  async function setEco(v: boolean) {
+    if (pid === null) return;
+    ecoBusy = true;
+    try {
+      await api.setEcoqos(pid, v);
+      toast("ok", v ? t("toast.ecoqos_on") : t("toast.ecoqos_off"));
+      void load(pid);
+    } catch (e) {
+      toastError(e);
+    } finally {
+      ecoBusy = false;
+      ecoKey++;
+    }
+  }
+
+  async function applyAffinity(next: number[]) {
+    if (pid === null) return;
+    affinityBusy = true;
+    try {
+      await api.setAffinity(pid, next);
+      affinitySel = [...next];
+      toast("ok", t("toast.affinity_changed"));
+      void load(pid);
+    } catch (e) {
+      toastError(e);
+    } finally {
+      affinityBusy = false;
+    }
+  }
+
+  function toggleCore(core: number) {
+    const cur = new Set(affinitySel);
+    if (cur.has(core)) cur.delete(core);
+    else cur.add(core);
+    if (cur.size === 0) {
+      toast("err", t("drawer.affinity_last"));
+      return;
+    }
+    void applyAffinity([...cur].sort((a, b) => a - b));
+  }
+
+  function allCores() {
+    if (logicalCores <= 0) return;
+    void applyAffinity(Array.from({ length: logicalCores }, (_, i) => i));
   }
 
   async function openLocation() {
@@ -198,6 +256,50 @@
           <div class="kv"><span>{t("drawer.threads_handles")}</span><b class="num">{int(details.threads)} / {int(details.handles)}</b></div>
           <div class="kv"><span>{t("drawer.session_parent")}</span><b class="num">{details.sessionId} / {details.parentPid}</b></div>
           <div class="kv"><span>{t("drawer.load")}</span><b class="num">{pct(live?.cpuPct ?? 0)} / {pct(details.gpuPct)}</b></div>
+          <div class="kv">
+            <span class="row" style="gap: 5px">
+              {t("drawer.ecoqos")}
+              <span class="faint" title={t("drawer.ecoqos_desc")} style="display: inline-flex"><Icon name="info" size={13} /></span>
+            </span>
+            <b>
+              {#key ecoKey}
+                <Toggle
+                  checked={details.ecoqosEnabled === true}
+                  disabled={details.ecoqosEnabled === null || ecoBusy || gone}
+                  label={t("drawer.ecoqos")}
+                  onchange={setEco}
+                />
+              {/key}
+            </b>
+          </div>
+        </section>
+
+        <section>
+          <div class="sec-title">{t("drawer.affinity")}</div>
+          {#if details.affinityCores === null}
+            <div class="faint" style="font-size: 12px">{t("drawer.affinity_unavail")}</div>
+          {:else}
+            <div class="aff-grid">
+              {#each Array.from({ length: logicalCores }, (_, i) => i) as c (c)}
+                <button
+                  type="button"
+                  class="aff-core"
+                  class:on={affinitySel.includes(c)}
+                  disabled={affinityBusy || gone}
+                  aria-pressed={affinitySel.includes(c)}
+                  title="CPU {c}"
+                  onclick={() => toggleCore(c)}
+                >
+                  {c}
+                </button>
+              {/each}
+            </div>
+            <div class="row" style="margin-top: 8px; gap: 8px">
+              <span class="faint" style="font-size: 11.5px">{t("drawer.affinity_hint", { n: affinitySel.length })}</span>
+              <span class="spacer"></span>
+              <button class="btn btn-sm btn-ghost" disabled={affinityBusy || gone} onclick={allCores}>{t("drawer.affinity_all")}</button>
+            </div>
+          {/if}
         </section>
 
         <section>
@@ -326,5 +428,38 @@
     color: var(--text-dim);
     line-height: 1.5;
     user-select: text;
+  }
+  .aff-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+    gap: 6px;
+  }
+  .aff-core {
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-dim);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      border-color var(--t-fast),
+      background var(--t-fast),
+      color var(--t-fast);
+  }
+  .aff-core:hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+  .aff-core.on {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--text);
+  }
+  .aff-core:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 </style>

@@ -22,6 +22,8 @@ export const api = {
   suspendProcess: (pid: number, suspend: boolean) =>
     invoke<void>("suspend_process", { pid, suspend }),
   setPriority: (pid: number, priority: string) => invoke<void>("set_priority", { pid, priority }),
+  setEcoqos: (pid: number, enabled: boolean) => invoke<void>("set_ecoqos", { pid, enabled }),
+  setAffinity: (pid: number, cores: number[]) => invoke<void>("set_affinity", { pid, cores }),
   getProcessDetails: (pid: number) => invoke<ProcessDetails>("get_process_details", { pid }),
   openFileLocation: (path: string) => invoke<void>("open_file_location", { path }),
   openLogsFolder: () => invoke<void>("open_logs_folder"),

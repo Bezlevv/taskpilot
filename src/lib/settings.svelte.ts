@@ -1,6 +1,7 @@
 export type Theme = "dark" | "light";
 export type Density = "comfortable" | "compact";
 export type Language = "ru" | "en";
+export type ProcessView = "list" | "tree" | "groups";
 
 export interface WidgetFlags {
   cpu: boolean;
@@ -35,6 +36,7 @@ export interface SettingsShape {
   language: Language;
   intervalMs: number;
   confirmKill: boolean;
+  processView: ProcessView;
   widgets: WidgetFlags;
   taskbar: TaskbarSettings;
 }
@@ -47,6 +49,7 @@ const defaults: SettingsShape = {
   language: "ru",
   intervalMs: 1000,
   confirmKill: true,
+  processView: "list",
   widgets: {
     cpu: true,
     memory: true,
@@ -67,6 +70,7 @@ const defaults: SettingsShape = {
 };
 
 const TASKBAR_WIDGETS: TaskbarWidgetKind[] = ["summary", "cpu", "memory", "net", "disk", "gpu"];
+const PROCESS_VIEWS: ProcessView[] = ["list", "tree", "groups"];
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
@@ -79,6 +83,9 @@ function parseSettings(raw: unknown): SettingsShape {
     ...base,
     ...p,
     language: p.language === "en" ? "en" : "ru",
+    processView: PROCESS_VIEWS.includes(p.processView as ProcessView)
+      ? (p.processView as ProcessView)
+      : "list",
     widgets: { ...base.widgets, ...(p.widgets ?? {}) },
     taskbar: {
       ...base.taskbar,
@@ -126,6 +133,7 @@ export function reloadSettingsFromStorage() {
     settings.language = next.language;
     settings.intervalMs = next.intervalMs;
     settings.confirmKill = next.confirmKill;
+    settings.processView = next.processView;
     settings.widgets = next.widgets;
     settings.taskbar = next.taskbar;
   } catch {
@@ -140,6 +148,7 @@ export function resetSettings() {
   settings.language = d.language;
   settings.intervalMs = d.intervalMs;
   settings.confirmKill = d.confirmKill;
+  settings.processView = d.processView;
   settings.widgets = d.widgets;
   settings.taskbar = d.taskbar;
   saveSettings();

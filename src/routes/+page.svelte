@@ -44,6 +44,7 @@
     void settings.density;
     void settings.intervalMs;
     void settings.confirmKill;
+    void settings.processView;
     void JSON.stringify(settings.widgets);
     void JSON.stringify(settings.taskbar);
     if (!widgetMode) saveSettings();

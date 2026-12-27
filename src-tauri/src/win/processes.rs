@@ -18,10 +18,13 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::System::Threading::{
     ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetPriorityClass,
-    HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, IsWow64Process, IsWow64Process2,
-    NORMAL_PRIORITY_CLASS, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SET_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE, QueryFullProcessImageNameW,
-    REALTIME_PRIORITY_CLASS, SetPriorityClass, TerminateProcess,
+    GetProcessAffinityMask, GetProcessInformation, HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS,
+    IsWow64Process, IsWow64Process2, NORMAL_PRIORITY_CLASS, OpenProcess, OpenProcessToken,
+    PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+    PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SET_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE, ProcessPowerThrottling,
+    QueryFullProcessImageNameW, REALTIME_PRIORITY_CLASS, SetPriorityClass, SetProcessAffinityMask,
+    SetProcessInformation, TerminateProcess,
 };
 
 use super::error::{AppError, AppResult};
@@ -601,6 +604,162 @@ unsafe fn process_arch(h: isize) -> String {
     }
 }
 
+unsafe fn open_for_control(pid: u32) -> isize {
+    let mut h = OpenProcess(
+        PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION,
+        0,
+        pid,
+    );
+    if h == 0 {
+        h = OpenProcess(
+            PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        );
+    }
+    h
+}
+
+unsafe fn query_ecoqos(h: isize) -> Option<bool> {
+    let mut state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: 0,
+        StateMask: 0,
+    };
+    if GetProcessInformation(
+        h,
+        ProcessPowerThrottling,
+        &mut state as *mut _ as *mut c_void,
+        size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+    ) == 0
+    {
+        return None;
+    }
+    Some((state.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED) != 0)
+}
+
+unsafe fn query_affinity(h: isize) -> Option<Vec<u32>> {
+    let mut process_mask: usize = 0;
+    let mut system_mask: usize = 0;
+    if GetProcessAffinityMask(h, &mut process_mask, &mut system_mask) == 0 || process_mask == 0 {
+        return None;
+    }
+    let mut cores = Vec::new();
+    for i in 0..64u32 {
+        if (process_mask >> i) & 1 == 1 {
+            cores.push(i);
+        }
+    }
+    Some(cores)
+}
+
+pub fn set_ecoqos(pid: u32, enabled: bool) -> AppResult<()> {
+    if pid == 0 || pid == 4 {
+        return Err(AppError::invalid(tr(
+            "Системный процесс нельзя перевести в режим EcoQoS.",
+            "A system process cannot be switched to EcoQoS mode.",
+        )));
+    }
+    unsafe {
+        let h = open_for_control(pid);
+        if h == 0 {
+            return Err(open_error(
+                pid,
+                "изменить режим EcoQoS",
+                "change EcoQoS mode",
+            ));
+        }
+        let state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: if enabled {
+                PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+            } else {
+                0
+            },
+        };
+        let ok = SetProcessInformation(
+            h,
+            ProcessPowerThrottling,
+            &state as *const _ as *const c_void,
+            size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        );
+        let err = GetLastError();
+        CloseHandle(h);
+        if ok == 0 {
+            if err == ERROR_ACCESS_DENIED {
+                return Err(AppError::denied());
+            }
+            return Err(AppError::io(tr(
+                &format!("Не удалось изменить режим EcoQoS (код Windows {}).", err),
+                &format!("Failed to change EcoQoS mode (Windows error code {}).", err),
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn set_affinity(pid: u32, cores: &[u32]) -> AppResult<()> {
+    if pid == 0 || pid == 4 {
+        return Err(AppError::invalid(tr(
+            "Нельзя изменить привязку к ядрам системного процесса.",
+            "Cannot change CPU affinity of a system process.",
+        )));
+    }
+    if cores.is_empty() {
+        return Err(AppError::invalid(tr(
+            "Нужно выбрать хотя бы одно ядро.",
+            "Select at least one core.",
+        )));
+    }
+    let logical = crate::win::system::system_info().logical_cores;
+    let mut mask: u64 = 0;
+    for &c in cores {
+        if c >= logical || c >= 64 {
+            return Err(AppError::invalid(tr(
+                &format!("Недопустимый номер ядра: {}.", c),
+                &format!("Invalid core index: {}.", c),
+            )));
+        }
+        mask |= 1u64 << c;
+    }
+    unsafe {
+        let h = open_for_control(pid);
+        if h == 0 {
+            return Err(open_error(
+                pid,
+                "изменить привязку к ядрам",
+                "change CPU affinity",
+            ));
+        }
+        let ok = SetProcessAffinityMask(h, mask as usize);
+        let err = GetLastError();
+        CloseHandle(h);
+        if ok == 0 {
+            if err == ERROR_ACCESS_DENIED {
+                return Err(AppError::denied());
+            }
+            if err == ERROR_INVALID_PARAMETER {
+                return Err(AppError::invalid(tr(
+                    "Недопустимый набор ядер для этого процесса.",
+                    "Invalid core set for this process.",
+                )));
+            }
+            return Err(AppError::io(tr(
+                &format!(
+                    "Не удалось изменить привязку к ядрам (код Windows {}).",
+                    err
+                ),
+                &format!(
+                    "Failed to change CPU affinity (Windows error code {}).",
+                    err
+                ),
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub fn process_details(pid: u32, gpu_by_pid: &HashMap<u32, f32>) -> AppResult<ProcessDetails> {
     let raws = raw_list();
     let r = raws.into_iter().find(|r| r.pid == pid).ok_or_else(|| {
@@ -648,6 +807,12 @@ pub fn process_details(pid: u32, gpu_by_pid: &HashMap<u32, f32>) -> AppResult<Pr
                 d.priority = class_priority_key(class).to_string();
             }
             CloseHandle(h);
+        }
+        let hc = open_for_control(pid);
+        if hc != 0 {
+            d.ecoqos_enabled = query_ecoqos(hc);
+            d.affinity_cores = query_affinity(hc);
+            CloseHandle(hc);
         }
     }
     Ok(d)

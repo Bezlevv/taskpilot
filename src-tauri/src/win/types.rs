@@ -144,6 +144,8 @@ pub struct ProcessDetails {
     pub write_bytes: u64,
     pub other_bytes: u64,
     pub gpu_pct: f32,
+    pub ecoqos_enabled: Option<bool>,
+    pub affinity_cores: Option<Vec<u32>>,
 }
 
 #[derive(Serialize, Clone, Default, Debug, TS)]

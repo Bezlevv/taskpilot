@@ -247,6 +247,20 @@ async fn set_priority(pid: u32, priority: String) -> AppResult<()> {
 }
 
 #[tauri::command]
+async fn set_ecoqos(pid: u32, enabled: bool) -> AppResult<()> {
+    win::processes::set_ecoqos(pid, enabled)?;
+    log::info!("set_ecoqos pid={} enabled={}", pid, enabled);
+    Ok(())
+}
+
+#[tauri::command]
+async fn set_affinity(pid: u32, cores: Vec<u32>) -> AppResult<()> {
+    win::processes::set_affinity(pid, &cores)?;
+    log::info!("set_affinity pid={} cores={:?}", pid, cores);
+    Ok(())
+}
+
+#[tauri::command]
 async fn get_process_details(state: State<'_, AppState>, pid: u32) -> AppResult<ProcessDetails> {
     let gpu = {
         let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -539,6 +553,8 @@ pub fn run() {
             taskbar_widget_size,
             suspend_process,
             set_priority,
+            set_ecoqos,
+            set_affinity,
             get_process_details,
             open_file_location,
             open_logs_folder,
