@@ -14,6 +14,9 @@ import type {
 export const api = {
   getSnapshot: () => invoke<Snapshot>("get_snapshot"),
   setLanguage: (lang: string) => invoke<void>("set_language", { lang }),
+  syncTaskbarWidget: (config: { enabled: boolean; align: string; overlay: boolean }) =>
+    invoke<void>("sync_taskbar_widget", { config }),
+  taskbarWidgetSize: (width: number) => invoke<void>("taskbar_widget_size", { width }),
   killProcess: (pid: number, tree: boolean) => invoke<string>("kill_process", { pid, tree }),
   suspendProcess: (pid: number, suspend: boolean) =>
     invoke<void>("suspend_process", { pid, suspend }),

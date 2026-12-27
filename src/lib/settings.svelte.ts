@@ -13,6 +13,22 @@ export interface WidgetFlags {
   cores: boolean;
 }
 
+export type TaskbarWidgetKind = "summary" | "cpu" | "memory" | "net" | "disk" | "gpu";
+
+export interface TaskbarSettings {
+  enabled: boolean;
+  widget: TaskbarWidgetKind;
+  chips: {
+    cpu: boolean;
+    memory: boolean;
+    net: boolean;
+    disk: boolean;
+    gpu: boolean;
+  };
+  align: "left" | "center" | "right";
+  overlay: boolean;
+}
+
 export interface SettingsShape {
   theme: Theme;
   density: Density;
@@ -20,6 +36,7 @@ export interface SettingsShape {
   intervalMs: number;
   confirmKill: boolean;
   widgets: WidgetFlags;
+  taskbar: TaskbarSettings;
 }
 
 const KEY = "taskpilot.settings.v1";
@@ -40,26 +57,52 @@ const defaults: SettingsShape = {
     system: true,
     cores: true,
   },
+  taskbar: {
+    enabled: false,
+    widget: "summary",
+    chips: { cpu: true, memory: true, net: true, disk: true, gpu: true },
+    align: "center",
+    overlay: true,
+  },
 };
+
+const TASKBAR_WIDGETS: TaskbarWidgetKind[] = ["summary", "cpu", "memory", "net", "disk", "gpu"];
+
+function clone<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+function parseSettings(raw: unknown): SettingsShape {
+  const p = (raw && typeof raw === "object" ? raw : {}) as Partial<SettingsShape>;
+  const base = clone(defaults);
+  return {
+    ...base,
+    ...p,
+    language: p.language === "en" ? "en" : "ru",
+    widgets: { ...base.widgets, ...(p.widgets ?? {}) },
+    taskbar: {
+      ...base.taskbar,
+      ...(p.taskbar ?? {}),
+      widget: TASKBAR_WIDGETS.includes(p.taskbar?.widget as TaskbarWidgetKind)
+        ? (p.taskbar!.widget as TaskbarWidgetKind)
+        : "summary",
+      align:
+        p.taskbar?.align === "left" || p.taskbar?.align === "right"
+          ? p.taskbar.align
+          : "center",
+      chips: { ...base.taskbar.chips, ...(p.taskbar?.chips ?? {}) },
+    },
+  };
+}
 
 function load(): SettingsShape {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return clone(defaults);
-    const p = JSON.parse(raw) as Partial<SettingsShape>;
-    return {
-      ...clone(defaults),
-      ...p,
-      language: p.language === "en" ? "en" : "ru",
-      widgets: { ...defaults.widgets, ...(p.widgets ?? {}) },
-    };
+    return parseSettings(JSON.parse(raw));
   } catch {
     return clone(defaults);
   }
-}
-
-function clone<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v)) as T;
 }
 
 export const settings = $state<SettingsShape>(load());
@@ -72,6 +115,24 @@ export function saveSettings() {
   }
 }
 
+/** Applies settings from localStorage into the reactive store (used by secondary windows). */
+export function reloadSettingsFromStorage() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return;
+    const next = parseSettings(JSON.parse(raw));
+    settings.theme = next.theme;
+    settings.density = next.density;
+    settings.language = next.language;
+    settings.intervalMs = next.intervalMs;
+    settings.confirmKill = next.confirmKill;
+    settings.widgets = next.widgets;
+    settings.taskbar = next.taskbar;
+  } catch {
+    /* ignore */
+  }
+}
+
 export function resetSettings() {
   const d = clone(defaults);
   settings.theme = d.theme;
@@ -80,5 +141,6 @@ export function resetSettings() {
   settings.intervalMs = d.intervalMs;
   settings.confirmKill = d.confirmKill;
   settings.widgets = d.widgets;
+  settings.taskbar = d.taskbar;
   saveSettings();
 }

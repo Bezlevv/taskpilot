@@ -83,6 +83,14 @@
   --gap: 11px;
 }
 
+/* Taskbar widget window renders on a transparent background. */
+:root[data-view="taskbar"],
+:root[data-view="taskbar"] body {
+  background: transparent !important;
+  background-image: none !important;
+  overflow: hidden;
+}
+
 * {
   box-sizing: border-box;
 }

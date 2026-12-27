@@ -1,5 +1,6 @@
 <script lang="ts">
   import { settings, resetSettings } from "$lib/settings.svelte";
+  import type { TaskbarWidgetKind } from "$lib/settings.svelte";
   import { sys } from "$lib/system.svelte";
   import { api } from "$lib/api";
   import { t } from "$lib/i18n.svelte";
@@ -28,6 +29,23 @@
     { ms: 1000, key: "settings.sec_1" },
     { ms: 2000, key: "settings.sec_2" },
     { ms: 5000, key: "settings.sec_5" },
+  ];
+
+  const taskbarChips: { field: "cpu" | "memory" | "net" | "disk" | "gpu"; labelKey: string }[] = [
+    { field: "cpu", labelKey: "settings.taskbar_chip.cpu" },
+    { field: "memory", labelKey: "settings.taskbar_chip.memory" },
+    { field: "net", labelKey: "settings.taskbar_chip.net" },
+    { field: "disk", labelKey: "settings.taskbar_chip.disk" },
+    { field: "gpu", labelKey: "settings.taskbar_chip.gpu" },
+  ];
+
+  const taskbarWidgets: { kind: TaskbarWidgetKind; labelKey: string; icon: string }[] = [
+    { kind: "summary", labelKey: "settings.taskbar_widget.summary", icon: "panel" },
+    { kind: "cpu", labelKey: "settings.taskbar_widget.cpu", icon: "cpu" },
+    { kind: "memory", labelKey: "settings.taskbar_widget.memory", icon: "memory" },
+    { kind: "net", labelKey: "settings.taskbar_widget.net", icon: "network" },
+    { kind: "disk", labelKey: "settings.taskbar_widget.disk", icon: "disk" },
+    { kind: "gpu", labelKey: "settings.taskbar_widget.gpu", icon: "gpu" },
   ];
 
   let elevating = $state(false);
@@ -136,6 +154,59 @@
       </div>
     </section>
 
+    <!-- Taskbar widget -->
+    <section class="card card-pad">
+      <div class="row" style="margin-bottom: 4px">
+        <div class="card-title"><span class="icon-dot" style="background: var(--c-net)"></span>{t("settings.taskbar")}</div>
+        <span class="spacer"></span>
+        <Toggle bind:checked={settings.taskbar.enabled} label={t("settings.taskbar")} />
+      </div>
+      <div class="faint hint" style="margin-bottom: 10px">{t("settings.taskbar_desc")}</div>
+      {#if settings.taskbar.enabled}
+        <div class="set-label">{t("settings.taskbar_widget")}</div>
+        <div class="tb-widgets" role="radiogroup" aria-label={t("settings.taskbar_widget")}>
+          {#each taskbarWidgets as w (w.kind)}
+            <button
+              class="tb-wcard"
+              class:active={settings.taskbar.widget === w.kind}
+              role="radio"
+              aria-checked={settings.taskbar.widget === w.kind}
+              onclick={() => (settings.taskbar.widget = w.kind)}
+            >
+              <Icon name={w.icon} size={15} />
+              <span>{t(w.labelKey)}</span>
+            </button>
+          {/each}
+        </div>
+        {#if settings.taskbar.widget === "summary"}
+          <div class="set-label" style="margin-top: 12px">{t("settings.taskbar_chips")}</div>
+          <div class="tb-chips">
+            {#each taskbarChips as c (c.field)}
+              <label class="tb-opt">
+                <Toggle bind:checked={settings.taskbar.chips[c.field]} label={t(c.labelKey)} />
+                <span>{t(c.labelKey)}</span>
+              </label>
+            {/each}
+          </div>
+        {/if}
+        <div class="set-label" style="margin-top: 12px">{t("settings.taskbar_align")}</div>
+        <div class="seg">
+          {#each ["left", "center", "right"] as a (a)}
+            <button
+              class:active={settings.taskbar.align === a}
+              onclick={() => (settings.taskbar.align = a as "left" | "center" | "right")}>{t(`settings.taskbar_align.${a}`)}</button
+            >
+          {/each}
+        </div>
+        <div class="set-label" style="margin-top: 12px">{t("settings.taskbar_place")}</div>
+        <div class="seg">
+          <button class:active={settings.taskbar.overlay} onclick={() => (settings.taskbar.overlay = true)}>{t("settings.taskbar_place.overlay")}</button>
+          <button class:active={!settings.taskbar.overlay} onclick={() => (settings.taskbar.overlay = false)}>{t("settings.taskbar_place.above")}</button>
+        </div>
+      {/if}
+      <div class="faint hint">{t("settings.taskbar_hint")}</div>
+    </section>
+
     <!-- Admin -->
     <section class="card card-pad">
       <div class="card-title" style="margin-bottom: 10px"><span class="icon-dot" style="background: var(--c-warn)"></span>{t("settings.admin")}</div>
@@ -203,6 +274,55 @@
     font-size: 12px;
     margin-top: 6px;
     line-height: 1.5;
+  }
+  .tb-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+  .tb-widgets {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .tb-wcard {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 6px;
+    border-radius: 10px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text-dim);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 550;
+    cursor: pointer;
+    transition:
+      border-color var(--t-fast),
+      background var(--t-fast),
+      color var(--t-fast);
+  }
+  .tb-wcard:hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+  .tb-wcard.active {
+    border-color: var(--accent);
+    color: var(--text);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .tb-wcard.active :global(svg) {
+    color: var(--accent);
+  }
+  .tb-opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text);
+    cursor: pointer;
   }
   .theme-grid {
     display: grid;

@@ -11,3 +11,4 @@ pub mod system;
 pub mod types;
 pub mod users;
 pub mod util;
+pub mod widget;

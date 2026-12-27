@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::os::windows::process::CommandExt;
 use std::sync::Mutex;
 
-use tauri::State;
+use tauri::{Manager, State};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -25,6 +25,7 @@ struct Inner {
     perf: win::perf::PerfCollector,
     icons: HashMap<String, Option<String>>,
     last_gpu: HashMap<u32, f32>,
+    widget: win::widget::WidgetCfg,
 }
 
 impl AppState {
@@ -36,6 +37,7 @@ impl AppState {
                 perf: win::perf::PerfCollector::new(),
                 icons: HashMap::new(),
                 last_gpu: HashMap::new(),
+                widget: win::widget::WidgetCfg::default(),
             }),
         }
     }
@@ -79,6 +81,51 @@ async fn kill_process(pid: u32, tree: bool) -> Result<String, String> {
 async fn set_language(lang: String) -> Result<(), String> {
     win::i18n::set_lang(&lang);
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TaskbarWidgetConfig {
+    enabled: bool,
+    #[serde(default)]
+    align: String,
+    #[serde(default)]
+    overlay: bool,
+}
+
+#[tauri::command]
+async fn sync_taskbar_widget(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    config: TaskbarWidgetConfig,
+) -> Result<(), String> {
+    let cfg = win::widget::WidgetCfg {
+        enabled: config.enabled,
+        align: if config.align == "left" || config.align == "right" {
+            config.align
+        } else {
+            "center".to_string()
+        },
+        overlay: config.overlay,
+    };
+    {
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.widget = cfg.clone();
+    }
+    win::widget::apply(&app, &cfg, 0)
+}
+
+#[tauri::command]
+async fn taskbar_widget_size(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    width: u32,
+) -> Result<(), String> {
+    let cfg = {
+        let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.widget.clone()
+    };
+    win::widget::apply(&app, &cfg, width)
 }
 
 #[tauri::command]
@@ -253,10 +300,22 @@ async fn relaunch_elevated(app: tauri::AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::new())
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    if let Some(w) = window.app_handle().get_webview_window(win::widget::WIDGET_LABEL) {
+                        let _ = w.close();
+                    }
+                    window.app_handle().exit(0);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             kill_process,
             set_language,
+            sync_taskbar_widget,
+            taskbar_widget_size,
             suspend_process,
             set_priority,
             get_process_details,
