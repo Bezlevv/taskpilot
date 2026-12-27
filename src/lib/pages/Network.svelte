@@ -2,7 +2,8 @@
   import { api, errText } from "$lib/api";
   import { sys } from "$lib/system.svelte";
   import type { ConnectionInfo } from "$lib/types";
-  import { TCP_STATE_LABELS } from "$lib/format";
+  import { tcpStateLabel, locale } from "$lib/format";
+  import { t } from "$lib/i18n.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Monogram from "$lib/components/Monogram.svelte";
 
@@ -72,20 +73,20 @@
 <div class="page">
   <div class="page-head">
     <div>
-      <h1 class="page-title">Сеть</h1>
+      <h1 class="page-title">{t("net.title")}</h1>
       <div class="page-sub">
-        <span>Активные подключения: <b class="num" style="color: var(--text)">{list.length}</b></span>
+        <span>{t("net.count", { n: list.length })}</span>
         <span class="faint">·</span>
-        <span class="num">TCP {tcpCount} · UDP {udpCount} · слушают {listenCount}</span>
+        <span class="num">{t("net.summary", { t: tcpCount, u: udpCount, l: listenCount })}</span>
         {#if updatedAt}
           <span class="faint">·</span>
-          <span>обновлено {new Date(updatedAt).toLocaleTimeString("ru-RU")}</span>
+          <span>{t("net.updated", { t: new Date(updatedAt).toLocaleTimeString(locale()) })}</span>
         {/if}
       </div>
     </div>
     <div class="head-actions">
       <button class="btn btn-sm" onclick={load} disabled={loading}>
-        <Icon name="refresh" size={13} /> Обновить
+        <Icon name="refresh" size={13} /> {t("common.refresh")}
       </button>
     </div>
   </div>
@@ -97,18 +98,18 @@
   <div class="toolbar">
     <div class="input" style="flex: 1; max-width: 380px">
       <Icon name="search" size={15} />
-      <input bind:value={query} placeholder="Поиск: процесс, PID, адрес, порт…" aria-label="Поиск подключений" />
+      <input bind:value={query} placeholder={t("net.search_ph")} aria-label={t("net.search_aria")} />
       {#if query}
-        <button class="clear-btn" onclick={() => (query = "")} aria-label="Очистить"><Icon name="x" size={13} /></button>
+        <button class="clear-btn" onclick={() => (query = "")} aria-label={t("common.clear")}><Icon name="x" size={13} /></button>
       {/if}
     </div>
     <div class="seg">
-      <button class:active={proto === "all"} onclick={() => (proto = "all")}>Все</button>
+      <button class:active={proto === "all"} onclick={() => (proto = "all")}>{t("net.filter.all")}</button>
       <button class:active={proto === "TCP"} onclick={() => (proto = "TCP")}>TCP</button>
       <button class:active={proto === "UDP"} onclick={() => (proto = "UDP")}>UDP</button>
     </div>
     <button class="btn btn-sm" class:btn-primary={activeOnly} onclick={() => (activeOnly = !activeOnly)}>
-      Только активные (установленные и слушающие)
+      {t("net.filter.active")}
     </button>
   </div>
 
@@ -117,11 +118,11 @@
       <table class="tp-table tbl-fixed">
         <thead>
           <tr>
-            <th style="width: 292px">Процесс</th>
-            <th style="width: 92px">Протокол</th>
-            <th style="width: 22%">Локальный адрес</th>
-            <th>Удалённый адрес</th>
-            <th style="width: 164px">Состояние</th>
+            <th style="width: 292px">{t("net.col.process")}</th>
+            <th style="width: 92px">{t("net.col.proto")}</th>
+            <th style="width: 22%">{t("net.col.local")}</th>
+            <th>{t("net.col.remote")}</th>
+            <th style="width: 164px">{t("net.col.state")}</th>
           </tr>
         </thead>
         <tbody>
@@ -130,7 +131,7 @@
               <td>
                 <div class="row" style="gap: 8px">
                   <Monogram name={c.processName ?? `PID ${c.pid}`} path={procPath(c.pid)} size={20} />
-                  <span class="ellipsis" style="font-weight: 550; flex: 1; min-width: 0" title={c.processName ?? ""}>{c.processName ?? "Неизвестный процесс"}</span>
+                  <span class="ellipsis" style="font-weight: 550; flex: 1; min-width: 0" title={c.processName ?? ""}>{c.processName ?? t("net.unknown_proc")}</span>
                   <span class="faint mono" style="flex: none">PID {c.pid}</span>
                 </div>
               </td>
@@ -147,7 +148,7 @@
               </td>
               <td>
                 {#if c.state}
-                  <span class="chip {stateChipClass(c.state)}">{TCP_STATE_LABELS[c.state] ?? c.state}</span>
+                  <span class="chip {stateChipClass(c.state)}">{tcpStateLabel(c.state)}</span>
                 {:else}
                   <span class="faint">—</span>
                 {/if}
@@ -159,11 +160,11 @@
                 <div class="empty">
                   {#if loading}
                     <div class="spinner spinner-lg"></div>
-                    <div class="empty-title">Перечисляем подключения…</div>
+                    <div class="empty-title">{t("net.loading")}</div>
                   {:else}
                     <Icon name="network" size={22} />
-                    <div class="empty-title">Подключения не найдены</div>
-                    <div class="empty-sub">Измените запрос или фильтр протокола</div>
+                    <div class="empty-title">{t("net.empty_title")}</div>
+                    <div class="empty-sub">{t("net.empty_sub")}</div>
                   {/if}
                 </div>
               </td>

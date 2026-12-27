@@ -2,7 +2,8 @@
   import { api, errText } from "$lib/api";
   import { sys } from "$lib/system.svelte";
   import type { UserSession } from "$lib/types";
-  import { USER_STATE_LABELS, int } from "$lib/format";
+  import { userStateLabel, int } from "$lib/format";
+  import { t } from "$lib/i18n.svelte";
   import Icon from "$lib/components/Icon.svelte";
 
   let users = $state<UserSession[]>([]);
@@ -54,15 +55,15 @@
 <div class="page">
   <div class="page-head">
     <div>
-      <h1 class="page-title">Пользователи</h1>
+      <h1 class="page-title">{t("users.title")}</h1>
       <div class="page-sub">
-        <span>Активные сеансы Windows</span>
+        <span>{t("users.sub")}</span>
         <span class="faint">·</span>
-        <span>сеансов с пользователем: <b class="num" style="color: var(--text)">{users.length}</b></span>
+        <span>{t("users.count", { n: users.length })}</span>
       </div>
     </div>
     <div class="head-actions">
-      <button class="btn btn-sm" onclick={load} disabled={loading}><Icon name="refresh" size={13} /> Обновить</button>
+      <button class="btn btn-sm" onclick={load} disabled={loading}><Icon name="refresh" size={13} /> {t("common.refresh")}</button>
     </div>
   </div>
 
@@ -73,8 +74,8 @@
   {#if users.length === 0 && !loading}
     <div class="card empty">
       <Icon name="users" size={24} />
-      <div class="empty-title">Активных пользовательских сеансов не найдено</div>
-      <div class="empty-sub">Служба WTS не вернула ни одного сеанса с именем пользователя</div>
+      <div class="empty-title">{t("users.empty_title")}</div>
+      <div class="empty-sub">{t("users.empty_sub")}</div>
     </div>
   {:else}
     <div class="grid grid-2">
@@ -89,29 +90,29 @@
             <div style="min-width: 0; flex: 1">
               <div class="row" style="gap: 8px">
                 <span class="ellipsis user-name" title={u.user}>{u.user}</span>
-                <span class="chip {stateChip(u.state)}"><span class="dot {u.state === 'active' ? 'dot-ok dot-pulse' : 'dot-warn'}"></span>{USER_STATE_LABELS[u.state] ?? u.state}</span>
+                <span class="chip {stateChip(u.state)}"><span class="dot {u.state === 'active' ? 'dot-ok dot-pulse' : 'dot-warn'}"></span>{userStateLabel(u.state)}</span>
               </div>
               <div class="faint" style="font-size: 12px">
-                {#if u.domain}{u.domain}\{u.user}{:else}локальная учётная запись{/if}
+                {#if u.domain}{u.domain}\{u.user}{:else}{t("users.local_account")}{/if}
               </div>
             </div>
             <div class="session-id">
-              <span class="faint">Сеанс</span>
+              <span class="faint">{t("users.session")}</span>
               <b class="num">#{u.sessionId}</b>
             </div>
           </div>
           <div class="user-stats">
             <div class="u-stat">
-              <span class="faint">Процессов</span>
+              <span class="faint">{t("users.processes")}</span>
               <b class="num">{int(u.processCount)}</b>
             </div>
             <div class="u-stat">
-              <span class="faint">Клиент</span>
+              <span class="faint">{t("users.client")}</span>
               <b class="ellipsis" title={u.clientName ?? ""}>{u.clientName || "—"}</b>
             </div>
             <div class="u-stat">
-              <span class="faint">Тип входа</span>
-              <b>{u.sessionId === 1 ? "Локальный / консоль" : u.clientName ? "Удалённый (RDP)" : "Локальный"}</b>
+              <span class="faint">{t("users.logon_type")}</span>
+              <b>{u.sessionId === 1 ? t("users.logon_console") : u.clientName ? t("users.logon_rdp") : t("users.logon_local")}</b>
             </div>
           </div>
         </section>
@@ -122,7 +123,7 @@
   {#if loading && users.length === 0}
     <div class="card empty" style="margin-top: var(--gap)">
       <div class="spinner spinner-lg"></div>
-      <div class="empty-title">Опрашиваем сеансы…</div>
+      <div class="empty-title">{t("users.loading")}</div>
     </div>
   {/if}
 </div>

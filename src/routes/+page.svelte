@@ -1,6 +1,8 @@
 <script lang="ts">
   import { sys, tick } from "$lib/system.svelte";
   import { settings, saveSettings } from "$lib/settings.svelte";
+  import { api } from "$lib/api";
+  import { t } from "$lib/i18n.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -20,12 +22,19 @@
   $effect(() => {
     document.documentElement.dataset.theme = settings.theme;
     document.documentElement.dataset.density = settings.density;
+    document.documentElement.lang = settings.language;
     void settings.theme;
     void settings.density;
     void settings.intervalMs;
     void settings.confirmKill;
     void JSON.stringify(settings.widgets);
     saveSettings();
+  });
+
+  $effect(() => {
+    const lang = settings.language;
+    // Keep backend-generated messages and labels in sync with the selected UI language.
+    void api.setLanguage(lang).catch(() => {});
   });
 
   $effect(() => {
@@ -44,13 +53,13 @@
     {#if !sys.connected && sys.error}
       <div class="banner banner-err" style="position: sticky; top: 0; z-index: 30; backdrop-filter: blur(12px)">
         <Icon name="alert" size={15} />
-        <span>Связь с системным модулем потеряна: {sys.error}</span>
+        <span>{t("banner.lost", { err: sys.error })}</span>
         <span class="spacer"></span>
-        <button class="btn btn-sm" onclick={() => tick()}>Повторить</button>
+        <button class="btn btn-sm" onclick={() => tick()}>{t("banner.retry")}</button>
       </div>
     {/if}
     {#if tab === "overview"}
-      <Overview onnavigate={(t) => (tab = t)} />
+      <Overview onnavigate={(t2) => (tab = t2)} />
     {:else if tab === "processes"}
       <Processes />
     {:else if tab === "performance"}

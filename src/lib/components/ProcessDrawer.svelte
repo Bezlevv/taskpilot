@@ -4,7 +4,8 @@
   import { api, errText } from "$lib/api";
   import { sys } from "$lib/system.svelte";
   import type { ProcessDetails, ProcessInfo } from "$lib/types";
-  import { bytes, cpuTime, dateTime, int, PRIORITY_LABELS, pct } from "$lib/format";
+  import { bytes, cpuTime, dateTime, int, pct, priorityLabel, PRIORITY_KEYS } from "$lib/format";
+  import { t } from "$lib/i18n.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
   import Icon from "./Icon.svelte";
   import Monogram from "./Monogram.svelte";
@@ -30,7 +31,7 @@
   let reqId = 0;
 
   let live = $derived(proc && pid !== null && proc.pid === pid ? proc : null);
-  let name = $derived(live?.name ?? details?.name ?? "Процесс");
+  let name = $derived(live?.name ?? details?.name ?? t("common.process"));
   let iconPath = $derived(live?.path ?? details?.path ?? null);
   let suspended = $derived(live?.suspended ?? false);
 
@@ -71,7 +72,7 @@
     } catch (e) {
       if (id !== reqId) return;
       error = errText(e);
-      if (/не найден/i.test(error)) gone = true;
+      if (/не найден|not found/i.test(error)) gone = true;
     } finally {
       if (id === reqId) loading = false;
     }
@@ -82,7 +83,7 @@
     try {
       await api.setPriority(pid, v);
       priority = v;
-      toast("ok", `Приоритет изменён: ${PRIORITY_LABELS[v] ?? v}`);
+      toast("ok", t("toast.priority_changed", { p: priorityLabel(v) }));
     } catch (e) {
       toastError(e);
       priority = details?.priority ?? priority;
@@ -95,7 +96,7 @@
     const want = !suspended;
     try {
       await api.suspendProcess(pid, want);
-      toast("ok", want ? "Процесс приостановлен." : "Процесс возобновлён.");
+      toast("ok", want ? t("toast.process_suspended") : t("toast.process_resumed"));
     } catch (e) {
       toastError(e);
     } finally {
@@ -118,23 +119,23 @@
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
-      toast("ok", "Скопировано в буфер обмена.");
+      toast("ok", t("toast.copied"));
     } catch {
-      toast("err", "Не удалось скопировать.");
+      toast("err", t("toast.copy_failed"));
     }
   }
 </script>
 
 {#if pid !== null}
   <div class="drawer-backdrop" transition:fade={{ duration: 150 }} onclick={onclose} role="presentation"></div>
-  <aside class="drawer" transition:fly={{ x: 48, duration: 220 }} aria-label="Свойства процесса">
+  <aside class="drawer" transition:fly={{ x: 48, duration: 220 }} aria-label={t("drawer.aria")}>
     <div class="drawer-head">
       <Monogram name={name} path={iconPath} size={40} />
       <div style="min-width: 0; flex: 1">
         <div class="drawer-name ellipsis" title={name}>{name}</div>
         <div class="faint mono">PID {pid}{details ? ` · ${details.arch}` : ""}</div>
       </div>
-      <button class="btn btn-ghost btn-icon" onclick={onclose} aria-label="Закрыть">
+      <button class="btn btn-ghost btn-icon" onclick={onclose} aria-label={t("common.close")}>
         <Icon name="x" size={16} />
       </button>
     </div>
@@ -145,84 +146,84 @@
         disabled={gone}
         onclick={() => onrequestkill(pid, name, false)}
       >
-        <Icon name="stop" size={13} /> Завершить
+        <Icon name="stop" size={13} /> {t("drawer.terminate")}
       </button>
       <button class="btn btn-sm" disabled={gone || suspending} onclick={toggleSuspend}>
         <Icon name={suspended ? "play" : "pause"} size={13} />
-        {suspended ? "Возобновить" : "Приостановить"}
+        {suspended ? t("drawer.resume") : t("drawer.suspend")}
       </button>
       <button class="btn btn-sm" disabled={!iconPath} onclick={openLocation}>
-        <Icon name="folder" size={13} /> Папка
+        <Icon name="folder" size={13} /> {t("drawer.folder")}
       </button>
     </div>
 
     {#if error}
       <div class="banner {gone ? 'banner-warn' : 'banner-err'}" style="margin: 0 0 10px">
         <Icon name="alert" size={15} />
-        <span>{gone ? "Процесс завершён — данные ниже устарели." : error}</span>
+        <span>{gone ? t("drawer.stale") : error}</span>
       </div>
     {/if}
 
     {#if loading && !details}
-      <div class="empty"><div class="spinner spinner-lg"></div><div class="empty-sub">Загрузка сведений…</div></div>
+      <div class="empty"><div class="spinner spinner-lg"></div><div class="empty-sub">{t("drawer.loading")}</div></div>
     {:else if details}
       <div class="drawer-body" class:stale={gone}>
         <section>
-          <div class="sec-title">Основное</div>
-          <div class="kv"><span>Пользователь</span><b class="ellipsis" title={details.user ?? ""}>{details.user ?? "—"}</b></div>
+          <div class="sec-title">{t("drawer.sec.main")}</div>
+          <div class="kv"><span>{t("drawer.user")}</span><b class="ellipsis" title={details.user ?? ""}>{details.user ?? "—"}</b></div>
           <div class="kv">
-            <span>Права</span>
+            <span>{t("drawer.rights")}</span>
             <b>
               {#if details.elevated === true}
-                <span class="chip chip-warn"><Icon name="shield" size={11} /> Администратор</span>
+                <span class="chip chip-warn"><Icon name="shield" size={11} /> {t("drawer.admin")}</span>
               {:else if details.elevated === false}
-                <span class="chip">Обычные</span>
+                <span class="chip">{t("drawer.normal")}</span>
               {:else}
                 —
               {/if}
             </b>
           </div>
           <div class="kv">
-            <span>Приоритет</span>
+            <span>{t("drawer.priority")}</span>
             <b>
               <select class="tp-select" bind:value={priority} onchange={(e) => changePriority(e.currentTarget.value)} disabled={pid === 0 || pid === 4}>
-                {#each Object.entries(PRIORITY_LABELS) as [k, label] (k)}
-                  <option value={k}>{label}</option>
+                {#each PRIORITY_KEYS as k (k)}
+                  <option value={k}>{priorityLabel(k)}</option>
                 {/each}
               </select>
             </b>
           </div>
-          <div class="kv"><span>Запущен</span><b class="num">{dateTime(details.startTimeMs)}</b></div>
-          <div class="kv"><span>Время ЦП</span><b class="num">{cpuTime(details.cpuTimeMs)}</b></div>
-          <div class="kv"><span>Потоков / дескрипторов</span><b class="num">{int(details.threads)} / {int(details.handles)}</b></div>
-          <div class="kv"><span>Сеанс / родительский PID</span><b class="num">{details.sessionId} / {details.parentPid}</b></div>
-          <div class="kv"><span>Загрузка ЦП / GPU</span><b class="num">{pct(live?.cpuPct ?? 0)} / {pct(details.gpuPct)}</b></div>
+          <div class="kv"><span>{t("drawer.started")}</span><b class="num">{dateTime(details.startTimeMs)}</b></div>
+          <div class="kv"><span>{t("drawer.cpu_time")}</span><b class="num">{cpuTime(details.cpuTimeMs)}</b></div>
+          <div class="kv"><span>{t("drawer.threads_handles")}</span><b class="num">{int(details.threads)} / {int(details.handles)}</b></div>
+          <div class="kv"><span>{t("drawer.session_parent")}</span><b class="num">{details.sessionId} / {details.parentPid}</b></div>
+          <div class="kv"><span>{t("drawer.load")}</span><b class="num">{pct(live?.cpuPct ?? 0)} / {pct(details.gpuPct)}</b></div>
         </section>
 
         <section>
-          <div class="sec-title">Память</div>
-          <div class="kv"><span>Рабочий набор</span><b class="num">{bytes(details.workingSet)}</b></div>
-          <div class="kv"><span>Приватные байты</span><b class="num">{bytes(details.privateBytes)}</b></div>
-          <div class="kv"><span>Пиковый рабочий набор</span><b class="num">{bytes(details.peakWorkingSet)}</b></div>
-          <div class="kv"><span>Виртуальный размер</span><b class="num">{bytes(details.virtualSize)}</b></div>
-          <div class="kv"><span>Ошибок страниц</span><b class="num">{int(details.pageFaults)}</b></div>
+          <div class="sec-title">{t("drawer.sec.memory")}</div>
+          <div class="kv"><span>{t("drawer.working_set")}</span><b class="num">{bytes(details.workingSet)}</b></div>
+          <div class="kv"><span>{t("drawer.private_bytes")}</span><b class="num">{bytes(details.privateBytes)}</b></div>
+          <div class="kv"><span>{t("drawer.peak_ws")}</span><b class="num">{bytes(details.peakWorkingSet)}</b></div>
+          <div class="kv"><span>{t("drawer.virtual_size")}</span><b class="num">{bytes(details.virtualSize)}</b></div>
+          <div class="kv"><span>{t("drawer.page_faults")}</span><b class="num">{int(details.pageFaults)}</b></div>
         </section>
 
         <section>
-          <div class="sec-title">Ввод-вывод</div>
-          <div class="kv"><span>Прочитано</span><b class="num">{bytes(details.readBytes)}</b></div>
-          <div class="kv"><span>Записано</span><b class="num">{bytes(details.writeBytes)}</b></div>
-          <div class="kv"><span>Прочие операции</span><b class="num">{bytes(details.otherBytes)}</b></div>
+          <div class="sec-title">{t("drawer.sec.io")}</div>
+          <div class="kv"><span>{t("drawer.read")}</span><b class="num">{bytes(details.readBytes)}</b></div>
+          <div class="kv"><span>{t("drawer.written")}</span><b class="num">{bytes(details.writeBytes)}</b></div>
+          <div class="kv"><span>{t("drawer.other_io")}</span><b class="num">{bytes(details.otherBytes)}</b></div>
         </section>
 
         <section>
-          <div class="sec-title">Расположение</div>
-          <div class="path mono" title={details.path ?? ""}>{details.path ?? "Путь недоступен (нет прав или системный процесс)"}</div>
+          <div class="sec-title">{t("drawer.sec.location")}</div>
+          <div class="path mono" title={details.path ?? ""}>{details.path ?? t("drawer.path_unavail")}</div>
           {#if details.cmdline}
-            <div class="sec-title" style="margin-top: 10px">Командная строка</div>
+            <div class="sec-title" style="margin-top: 10px">{t("drawer.cmdline")}</div>
             <div class="path mono">{details.cmdline}</div>
             <button class="btn btn-sm" style="margin-top: 8px" onclick={copyCmd}>
-              <Icon name="check" size={13} /> Копировать командную строку
+              <Icon name="check" size={13} /> {t("drawer.copy_cmd")}
             </button>
           {/if}
         </section>

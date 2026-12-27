@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use winreg::enums::*;
 use winreg::{RegKey, RegValue};
 
+use super::i18n::{t, tr};
 use super::types::StartupItem;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -139,18 +140,23 @@ fn read_folder_entries(
 
 pub fn list_startup() -> Vec<StartupItem> {
     let mut items: Vec<StartupItem> = Vec::new();
-    read_run_entries("HKCU", false, "Реестр · HKCU", &mut items);
-    read_run_entries("HKCU", true, "Реестр · HKCU (32 бит)", &mut items);
-    read_run_entries("HKLM", false, "Реестр · HKLM", &mut items);
-    read_run_entries("HKLM", true, "Реестр · HKLM (32 бит)", &mut items);
+    read_run_entries("HKCU", false, t("Реестр · HKCU", "Registry · HKCU"), &mut items);
+    read_run_entries("HKCU", true, t("Реестр · HKCU (32 бит)", "Registry · HKCU (32-bit)"), &mut items);
+    read_run_entries("HKLM", false, t("Реестр · HKLM", "Registry · HKLM"), &mut items);
+    read_run_entries("HKLM", true, t("Реестр · HKLM (32 бит)", "Registry · HKLM (32-bit)"), &mut items);
 
     if let Ok(appdata) = std::env::var("APPDATA") {
         let dir = PathBuf::from(appdata).join(STARTUP_FOLDER_REL);
-        read_folder_entries(&dir, "HKCU", "Папка автозагрузки", &mut items);
+        read_folder_entries(&dir, "HKCU", t("Папка автозагрузки", "Startup folder"), &mut items);
     }
     if let Ok(program_data) = std::env::var("ProgramData") {
         let dir = PathBuf::from(program_data).join(STARTUP_FOLDER_REL);
-        read_folder_entries(&dir, "HKLM", "Общая папка автозагрузки", &mut items);
+        read_folder_entries(
+            &dir,
+            "HKLM",
+            t("Общая папка автозагрузки", "Common startup folder"),
+            &mut items,
+        );
     }
     items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     items
@@ -163,12 +169,19 @@ fn write_approval(
     name: &str,
     enabled: bool,
 ) -> Result<(), String> {
-    let root = hive_root(hive).ok_or_else(|| "Неизвестный раздел реестра.".to_string())?;
+    let root = hive_root(hive)
+        .ok_or_else(|| tr("Неизвестный раздел реестра.", "Unknown registry hive."))?;
     if location != "Run" && location != "StartupFolder" {
-        return Err("Неизвестное расположение автозагрузки.".to_string());
+        return Err(tr(
+            "Неизвестное расположение автозагрузки.",
+            "Unknown startup location.",
+        ));
     }
     if name.is_empty() || name.contains('\\') || name.contains('\0') {
-        return Err("Недопустимое имя записи автозагрузки.".to_string());
+        return Err(tr(
+            "Недопустимое имя записи автозагрузки.",
+            "Invalid startup entry name.",
+        ));
     }
     let path = approval_path(location, is_32bit);
     let (key, _disposition) = root
@@ -193,10 +206,12 @@ fn write_approval(
 fn map_io_err(e: &std::io::Error) -> String {
     let code = e.raw_os_error().unwrap_or(0);
     if code == 5 || e.kind() == std::io::ErrorKind::PermissionDenied {
-        "Отказано в доступе к реестру. Для записей HKLM запустите TaskPilot от имени администратора."
-            .to_string()
+        tr(
+            "Отказано в доступе к реестру. Для записей HKLM запустите TaskPilot от имени администратора.",
+            "Registry access denied. Run TaskPilot as administrator to modify HKLM entries.",
+        )
     } else {
-        format!("Ошибка реестра: {}", e)
+        tr(&format!("Ошибка реестра: {}", e), &format!("Registry error: {}", e))
     }
 }
 

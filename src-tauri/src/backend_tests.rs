@@ -37,7 +37,9 @@ fn processes_sampled_with_cpu_delta() {
     let gpu = HashMap::new();
     let first = s.sample(&gpu);
     assert!(first.len() > 30);
-    assert!(first.iter().any(|p| p.pid == 4 && p.name.eq_ignore_ascii_case("System")));
+    assert!(first
+        .iter()
+        .any(|p| p.pid == 4 && (p.name == "System" || p.name == "Система")));
 
     // Burn CPU in this process to get a guaranteed non-zero delta.
     let t0 = Instant::now();
@@ -174,6 +176,16 @@ fn icons_extract() {
     assert!(url.starts_with("data:image/png;base64,"));
     assert!(url.len() > 200, "icon png too small: {}", url.len());
     assert!(crate::win::icons::icon_data_url(r"C:\definitely\missing\file.exe").is_none());
+}
+
+#[test]
+fn i18n_switches_backend_messages() {
+    crate::win::i18n::set_lang("en");
+    assert!(crate::win::util::access_denied_hint().contains("Access denied"));
+    let en_svc = crate::win::services::service_action("__nonexistent_service__", "start", None).unwrap_err();
+    assert!(en_svc.contains("Access denied") || en_svc.to_lowercase().contains("service"), "en={}", en_svc);
+    crate::win::i18n::set_lang("ru");
+    assert!(crate::win::util::access_denied_hint().contains("Отказано в доступе"));
 }
 
 #[test]

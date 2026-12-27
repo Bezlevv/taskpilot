@@ -2,21 +2,22 @@
   import Icon from "./Icon.svelte";
   import { sys } from "$lib/system.svelte";
   import { settings } from "$lib/settings.svelte";
+  import { t } from "$lib/i18n.svelte";
   import { pct } from "$lib/format";
 
   let { tab, onselect }: { tab: string; onselect: (t: string) => void } = $props();
 
   const items = [
-    { id: "overview", label: "Обзор", icon: "overview" },
-    { id: "processes", label: "Процессы", icon: "processes" },
-    { id: "performance", label: "Производительность", icon: "performance" },
-    { id: "network", label: "Сеть", icon: "network" },
-    { id: "speed", label: "Скорость сети", icon: "speed" },
-    { id: "startup", label: "Автозагрузка", icon: "startup" },
-    { id: "services", label: "Службы", icon: "services" },
-    { id: "users", label: "Пользователи", icon: "users" },
-    { id: "apps", label: "Приложения", icon: "apps" },
-    { id: "settings", label: "Настройки", icon: "settings" },
+    { id: "overview", key: "nav.overview", icon: "overview" },
+    { id: "processes", key: "nav.processes", icon: "processes" },
+    { id: "performance", key: "nav.performance", icon: "performance" },
+    { id: "network", key: "nav.network", icon: "network" },
+    { id: "speed", key: "nav.speed", icon: "speed" },
+    { id: "startup", key: "nav.startup", icon: "startup" },
+    { id: "services", key: "nav.services", icon: "services" },
+    { id: "users", key: "nav.users", icon: "users" },
+    { id: "apps", key: "nav.apps", icon: "apps" },
+    { id: "settings", key: "nav.settings", icon: "settings" },
   ];
 
   let cpu = $derived(sys.snapshot?.cpu.totalPct ?? 0);
@@ -28,36 +29,36 @@
     <div class="brand-logo"><Icon name="bolt" size={19} stroke={2} /></div>
     <div>
       <div class="brand-name">TaskPilot</div>
-      <div class="brand-sub">диспетчер задач</div>
+      <div class="brand-sub">{t("app.subtitle")}</div>
     </div>
   </div>
 
-  <nav class="nav" aria-label="Разделы">
+  <nav class="nav" aria-label={t("nav.overview")}>
     {#each items as it (it.id)}
       <button class="nav-item" class:active={tab === it.id} onclick={() => onselect(it.id)}>
         <Icon name={it.icon} size={17} />
-        <span>{it.label}</span>
+        <span>{t(it.key)}</span>
       </button>
     {/each}
   </nav>
 
   <div class="side-status card">
     <div class="ss-row">
-      <span class="faint">ЦП</span>
+      <span class="faint">{t("common.cpu")}</span>
       <span class="num ss-val">{pct(cpu)}</span>
     </div>
     <div class="bar bar-cpu"><i style="width:{Math.min(100, cpu)}%"></i></div>
     <div class="ss-row" style="margin-top:9px">
-      <span class="faint">Память</span>
+      <span class="faint">{t("common.memory")}</span>
       <span class="num ss-val">{pct(mem)}</span>
     </div>
     <div class="bar bar-mem"><i style="width:{Math.min(100, mem)}%"></i></div>
     <div class="ss-foot">
       <span class="row" style="gap:6px">
         <span class="dot {sys.connected ? 'dot-ok dot-pulse' : 'dot-err'}"></span>
-        {sys.connected ? "На связи" : "Нет данных"}
+        {sys.connected ? t("sidebar.online") : t("sidebar.offline")}
       </span>
-      <span class="faint">{sys.paused ? "пауза" : `${settings.intervalMs} мс`}</span>
+      <span class="faint">{sys.paused ? t("sidebar.paused") : `${settings.intervalMs} ${t("common.ms")}`}</span>
     </div>
   </div>
 </aside>

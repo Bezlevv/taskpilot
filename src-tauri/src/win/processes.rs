@@ -18,6 +18,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_TERMINATE, REALTIME_PRIORITY_CLASS,
 };
 
+use super::i18n::{t, tr};
 use super::system;
 use super::types::{ProcessDetails, ProcessInfo};
 use super::util::{access_denied_hint, filetime_to_unix_ms, read_unicode_string};
@@ -91,8 +92,8 @@ pub fn raw_list() -> Vec<RawProc> {
             let mut name = read_unicode_string(&pi.ImageName);
             if name.is_empty() {
                 name = match pid {
-                    0 => "System Idle Process".to_string(),
-                    4 => "System".to_string(),
+                    0 => t("Простой системы", "System Idle Process").to_string(),
+                    4 => t("Система", "System").to_string(),
                     _ => format!("PID {}", pid),
                 };
             }
@@ -313,14 +314,20 @@ impl ProcessSampler {
     }
 }
 
-fn open_error(pid: u32, action: &str) -> String {
+fn open_error(pid: u32, action_ru: &str, action_en: &str) -> String {
     let err = unsafe { GetLastError() };
     if err == ERROR_ACCESS_DENIED {
         access_denied_hint()
     } else if err == ERROR_INVALID_PARAMETER {
-        format!("Не удалось {}: процесс уже завершён.", action)
+        tr(
+            &format!("Не удалось {}: процесс уже завершён.", action_ru),
+            &format!("Failed to {}: the process has already exited.", action_en),
+        )
     } else {
-        format!("Не удалось {} (PID {}). Код ошибки Windows: {}", action, pid, err)
+        tr(
+            &format!("Не удалось {} (PID {}). Код ошибки Windows: {}", action_ru, pid, err),
+            &format!("Failed to {} (PID {}). Windows error code: {}", action_en, pid, err),
+        )
     }
 }
 
@@ -328,7 +335,7 @@ fn terminate_single(pid: u32) -> Result<(), String> {
     unsafe {
         let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
         if h == 0 {
-            return Err(open_error(pid, "завершить процесс"));
+            return Err(open_error(pid, "завершить процесс", "terminate process"));
         }
         let ok = TerminateProcess(h, 1);
         let err = GetLastError();
@@ -337,7 +344,10 @@ fn terminate_single(pid: u32) -> Result<(), String> {
             if err == ERROR_ACCESS_DENIED {
                 return Err(access_denied_hint());
             }
-            return Err(format!("Не удалось завершить процесс (PID {}). Код ошибки Windows: {}", pid, err));
+            return Err(tr(
+                &format!("Не удалось завершить процесс (PID {}). Код ошибки Windows: {}", pid, err),
+                &format!("Failed to terminate process (PID {}). Windows error code: {}", pid, err),
+            ));
         }
         Ok(())
     }
@@ -345,7 +355,10 @@ fn terminate_single(pid: u32) -> Result<(), String> {
 
 pub fn kill_process(pid: u32, tree: bool) -> Result<u32, String> {
     if pid == 0 || pid == 4 {
-        return Err("Системный процесс (PID 0 или 4) защищён Windows и не может быть завершён.".into());
+        return Err(tr(
+            "Системный процесс (PID 0 или 4) защищён Windows и не может быть завершён.",
+            "System process (PID 0 or 4) is protected by Windows and cannot be terminated.",
+        ));
     }
     let mut targets: Vec<u32> = Vec::new();
     if tree {
@@ -389,7 +402,7 @@ pub fn kill_process(pid: u32, tree: bool) -> Result<u32, String> {
         }
     }
     if killed == 0 {
-        Err(first_err.unwrap_or_else(|| "Не удалось завершить процесс.".into()))
+        Err(first_err.unwrap_or_else(|| tr("Не удалось завершить процесс.", "Failed to terminate the process.")))
     } else {
         Ok(killed)
     }
@@ -397,12 +410,19 @@ pub fn kill_process(pid: u32, tree: bool) -> Result<u32, String> {
 
 pub fn set_suspended(pid: u32, suspend: bool) -> Result<(), String> {
     if pid == 0 || pid == 4 {
-        return Err("Системный процесс нельзя приостановить или возобновить.".into());
+        return Err(tr(
+            "Системный процесс нельзя приостановить или возобновить.",
+            "A system process cannot be suspended or resumed.",
+        ));
     }
     unsafe {
         let h = OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid);
         if h == 0 {
-            return Err(open_error(pid, if suspend { "приостановить процесс" } else { "возобновить процесс" }));
+            return Err(open_error(
+                pid,
+                if suspend { "приостановить процесс" } else { "возобновить процесс" },
+                if suspend { "suspend process" } else { "resume process" },
+            ));
         }
         let status = if suspend {
             NtSuspendProcess(h as NtHandle)
@@ -411,9 +431,9 @@ pub fn set_suspended(pid: u32, suspend: bool) -> Result<(), String> {
         };
         CloseHandle(h);
         if status < 0 {
-            return Err(format!(
-                "Не удалось изменить состояние процесса (код 0x{:08X}).",
-                status as u32
+            return Err(tr(
+                &format!("Не удалось изменить состояние процесса (код 0x{:08X}).", status as u32),
+                &format!("Failed to change the process state (code 0x{:08X}).", status as u32),
             ));
         }
     }
@@ -428,15 +448,18 @@ pub fn set_priority(pid: u32, key: &str) -> Result<(), String> {
         "above_normal" => ABOVE_NORMAL_PRIORITY_CLASS,
         "high" => HIGH_PRIORITY_CLASS,
         "realtime" => REALTIME_PRIORITY_CLASS,
-        _ => return Err("Неизвестный уровень приоритета.".into()),
+        _ => return Err(tr("Неизвестный уровень приоритета.", "Unknown priority level.")),
     };
     if pid == 0 || pid == 4 {
-        return Err("Нельзя изменить приоритет системного процесса.".into());
+        return Err(tr(
+            "Нельзя изменить приоритет системного процесса.",
+            "Cannot change the priority of a system process.",
+        ));
     }
     unsafe {
         let h = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
         if h == 0 {
-            return Err(open_error(pid, "изменить приоритет"));
+            return Err(open_error(pid, "изменить приоритет", "change priority"));
         }
         let ok = SetPriorityClass(h, class);
         let err = GetLastError();
@@ -445,7 +468,10 @@ pub fn set_priority(pid: u32, key: &str) -> Result<(), String> {
             if err == ERROR_ACCESS_DENIED {
                 return Err(access_denied_hint());
             }
-            return Err(format!("Не удалось изменить приоритет. Код ошибки Windows: {}", err));
+            return Err(tr(
+                &format!("Не удалось изменить приоритет. Код ошибки Windows: {}", err),
+                &format!("Failed to change the priority. Windows error code: {}", err),
+            ));
         }
     }
     Ok(())
@@ -495,13 +521,12 @@ unsafe fn process_arch(h: isize) -> String {
             process_machine
         };
         return match machine {
-            0x8664 => "x64",
-            0x014C => "x86",
-            0xAA64 => "ARM64",
-            0x0200 => "IA64",
-            _ => "неизвестно",
-        }
-        .to_string();
+            0x8664 => "x64".to_string(),
+            0x014C => "x86".to_string(),
+            0xAA64 => "ARM64".to_string(),
+            0x0200 => "IA64".to_string(),
+            _ => tr("неизвестно", "unknown"),
+        };
     }
     let mut wow: i32 = 0;
     if IsWow64Process(h, &mut wow) != 0 {
@@ -511,7 +536,7 @@ unsafe fn process_arch(h: isize) -> String {
             "x64".to_string()
         }
     } else {
-        "неизвестно".to_string()
+        tr("неизвестно", "unknown")
     }
 }
 
@@ -520,13 +545,18 @@ pub fn process_details(pid: u32, gpu_by_pid: &HashMap<u32, f32>) -> Result<Proce
     let r = raws
         .into_iter()
         .find(|r| r.pid == pid)
-        .ok_or_else(|| "Процесс не найден — возможно, он уже завершён.".to_string())?;
+        .ok_or_else(|| {
+            tr(
+                "Процесс не найден — возможно, он уже завершён.",
+                "Process not found — it may have already exited.",
+            )
+        })?;
 
     let mut d = ProcessDetails {
         pid,
         parent_pid: r.parent_pid,
         name: r.name.clone(),
-        arch: "неизвестно".into(),
+        arch: tr("неизвестно", "unknown"),
         priority: base_priority_key(r.base_priority).to_string(),
         threads: r.threads,
         handles: r.handles,

@@ -100,7 +100,7 @@ fn build_system_info() -> SystemInfo {
         "ProcessorNameString",
     )
     .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
-    .unwrap_or_else(|| "Неизвестный процессор".into());
+    .unwrap_or_else(|| super::i18n::tr("Неизвестный процессор", "Unknown processor"));
 
     let mut mem: MEMORYSTATUSEX = unsafe { zeroed() };
     unsafe {

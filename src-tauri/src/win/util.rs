@@ -43,5 +43,8 @@ pub fn now_unix_ms() -> u64 {
 }
 
 pub fn access_denied_hint() -> String {
-    "Отказано в доступе. Возможно, требуются права администратора — перезапустите TaskPilot от имени администратора.".to_string()
+    super::i18n::tr(
+        "Отказано в доступе. Возможно, требуются права администратора — перезапустите TaskPilot от имени администратора.",
+        "Access denied. Administrator rights may be required — restart TaskPilot as administrator.",
+    )
 }

@@ -1,5 +1,6 @@
 pub mod apps;
 pub mod connections;
+pub mod i18n;
 pub mod icons;
 pub mod pdh;
 pub mod perf;

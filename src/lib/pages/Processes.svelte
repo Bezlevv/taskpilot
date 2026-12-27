@@ -3,7 +3,8 @@
   import { settings } from "$lib/settings.svelte";
   import { api, errText } from "$lib/api";
   import type { ProcessInfo } from "$lib/types";
-  import { bytes, dateTime, heatStyle, pct, PRIORITY_LABELS } from "$lib/format";
+  import { bytes, dateTime, heatStyle, locale, pct } from "$lib/format";
+  import { t } from "$lib/i18n.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Monogram from "$lib/components/Monogram.svelte";
@@ -101,16 +102,16 @@
 
   function requestKill(pid: number, name: string, tree: boolean) {
     const text = tree
-      ? `Будут завершены процесс «${name}» (PID ${pid}) и все его дочерние процессы. Несохранённые данные будут потеряны.`
-      : `Процесс «${name}» (PID ${pid}) будет завершён. Несохранённые данные будут потеряны.`;
+      ? t("confirm.kill_tree_text", { name, pid })
+      : t("confirm.kill_text", { name, pid });
     if (!settings.confirmKill) {
       void killNow(pid, tree);
       return;
     }
     confirmState = {
-      title: tree ? "Завершить дерево процессов?" : "Завершить процесс?",
+      title: tree ? t("confirm.kill_tree_title") : t("confirm.kill_title"),
       text,
-      okLabel: "Завершить",
+      okLabel: t("confirm.terminate"),
       danger: true,
       action: () => killNow(pid, tree),
     };
@@ -131,7 +132,7 @@
     const want = !p.suspended;
     try {
       await api.suspendProcess(p.pid, want);
-      toast("ok", want ? "Процесс приостановлен." : "Процесс возобновлён.");
+      toast("ok", want ? t("toast.process_suspended") : t("toast.process_resumed"));
     } catch (e) {
       toastError(e);
     }
@@ -150,28 +151,28 @@
     if (!ctx || !drawerSafe(ctx.proc)) return [];
     const p = ctx.proc;
     return [
-      { label: "Завершить задачу", icon: "stop", danger: true, action: () => requestKill(p.pid, p.name, false) },
+      { label: t("ctx.kill"), icon: "stop", danger: true, action: () => requestKill(p.pid, p.name, false) },
       {
-        label: "Завершить дерево процессов",
+        label: t("ctx.kill_tree"),
         icon: "trash",
         danger: true,
         action: () => requestKill(p.pid, p.name, true),
       },
       { sep: true },
       {
-        label: p.suspended ? "Возобновить" : "Приостановить",
+        label: p.suspended ? t("ctx.resume") : t("ctx.suspend"),
         icon: p.suspended ? "play" : "pause",
         action: () => toggleSuspend(p),
       },
       { sep: true },
       {
-        label: "Открыть расположение файла",
+        label: t("ctx.open_location"),
         icon: "folder",
         disabled: !p.path,
         action: () => openLocation(p.path),
       },
       {
-        label: "Свойства",
+        label: t("ctx.properties"),
         icon: "info",
         action: () => {
           selectedPid = p.pid;
@@ -191,34 +192,34 @@
 <div class="page">
   <div class="page-head">
     <div>
-      <h1 class="page-title">Процессы</h1>
+      <h1 class="page-title">{t("processes.title")}</h1>
       <div class="page-sub">
-        <span>Всего: <b class="num" style="color: var(--text)">{all.length}</b></span>
+        <span>{t("processes.total")} <b class="num" style="color: var(--text)">{all.length}</b></span>
         <span class="faint">·</span>
-        <span>Показано: <b class="num" style="color: var(--text)">{rows.length}</b></span>
+        <span>{t("processes.shown")} <b class="num" style="color: var(--text)">{rows.length}</b></span>
         {#if snap?.elevated}
-          <span class="chip chip-warn"><Icon name="shield" size={11} /> Администратор</span>
+          <span class="chip chip-warn"><Icon name="shield" size={11} /> {t("processes.admin")}</span>
         {/if}
       </div>
     </div>
     <div class="head-actions">
       <button class="btn btn-sm" class:btn-primary={sys.paused} onclick={() => (sys.paused = !sys.paused)}>
         <Icon name={sys.paused ? "play" : "pause"} size={13} />
-        {sys.paused ? "Продолжить" : "Пауза"}
+        {sys.paused ? t("common.resume") : t("common.pause")}
       </button>
       <button
         class="btn btn-sm btn-danger-ghost"
         disabled={!selectedProc}
         onclick={() => selectedProc && requestKill(selectedProc.pid, selectedProc.name, false)}
       >
-        <Icon name="stop" size={13} /> Завершить задачу
+        <Icon name="stop" size={13} /> {t("processes.kill")}
       </button>
       <button
         class="btn btn-sm"
         disabled={!selectedProc}
         onclick={() => selectedProc && (drawerPid = selectedProc.pid)}
       >
-        <Icon name="info" size={13} /> Свойства
+        <Icon name="info" size={13} /> {t("processes.props")}
       </button>
     </div>
   </div>
@@ -226,19 +227,19 @@
   <div class="toolbar">
     <div class="input" style="flex: 1; max-width: 420px">
       <Icon name="search" size={15} />
-      <input bind:this={searchEl} bind:value={query} placeholder="Поиск: имя, PID или пользователь…" aria-label="Поиск процессов" />
+      <input bind:this={searchEl} bind:value={query} placeholder={t("processes.search_ph")} aria-label={t("processes.search_aria")} />
       {#if query}
-        <button class="clear-btn" onclick={() => (query = "")} aria-label="Очистить">
+        <button class="clear-btn" onclick={() => (query = "")} aria-label={t("common.clear")}>
           <Icon name="x" size={13} />
         </button>
       {/if}
     </div>
     <span class="faint" style="font-size: 12px">
-      <span class="kbd">Ctrl</span> + <span class="kbd">F</span> — поиск
+      <span class="kbd">Ctrl</span> + <span class="kbd">F</span> — {t("processes.hint_f")}
     </span>
     <span class="spacer"></span>
     {#if snap}
-      <span class="faint num" style="font-size: 12px">Обновлено {new Date(snap.timestampMs).toLocaleTimeString("ru-RU")}</span>
+      <span class="faint num" style="font-size: 12px">{t("processes.updated", { time: new Date(snap.timestampMs).toLocaleTimeString(locale()) })}</span>
     {/if}
   </div>
 
@@ -248,15 +249,15 @@
         <thead>
           <tr>
             <th class="sortable" onclick={() => setSort("name")}>
-              Процесс
+              {t("processes.col.process")}
               {#if sortKey === "name"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
             <th class="sortable num" style="width: 86px" onclick={() => setSort("cpuPct")}>
-              ЦП
+              {t("common.cpu")}
               {#if sortKey === "cpuPct"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
             <th class="sortable num" style="width: 104px" onclick={() => setSort("memory")}>
-              Память
+              {t("common.memory")}
               {#if sortKey === "memory"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
             <th class="sortable num" style="width: 76px" onclick={() => setSort("gpuPct")}>
@@ -264,11 +265,11 @@
               {#if sortKey === "gpuPct"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
             <th class="sortable" style="width: 152px" onclick={() => setSort("user")}>
-              Пользователь
+              {t("processes.col.user")}
               {#if sortKey === "user"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
             <th class="sortable" style="width: 128px" onclick={() => setSort("priority")}>
-              Состояние
+              {t("processes.col.state")}
               {#if sortKey === "priority"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
           </tr>
@@ -294,7 +295,7 @@
                   <Monogram name={p.name} path={p.path} size={22} />
                   <span class="p-name ellipsis" title={p.path ?? p.name}>{p.name}</span>
                   {#if p.elevated}
-                    <span class="faint" title="Запущено от имени администратора"><Icon name="shield" size={13} /></span>
+                    <span class="faint" title={t("processes.elevated_title")}><Icon name="shield" size={13} /></span>
                   {/if}
                   <span class="faint mono p-pid">PID {p.pid}</span>
                 </div>
@@ -313,9 +314,9 @@
               </td>
               <td>
                 {#if p.suspended}
-                  <span class="chip chip-warn">Приостановлен</span>
+                  <span class="chip chip-warn">{t("processes.suspended")}</span>
                 {:else}
-                  <span class="chip"><span class="dot dot-ok"></span>Работает</span>
+                  <span class="chip"><span class="dot dot-ok"></span>{t("processes.running")}</span>
                 {/if}
               </td>
             </tr>
@@ -324,8 +325,8 @@
               <td colspan="6">
                 <div class="empty">
                   <Icon name="search" size={22} />
-                  <div class="empty-title">Ничего не найдено</div>
-                  <div class="empty-sub">Попробуйте изменить запрос или очистите поиск</div>
+                  <div class="empty-title">{t("processes.empty_title")}</div>
+                  <div class="empty-sub">{t("processes.empty_sub")}</div>
                 </div>
               </td>
             </tr>
@@ -350,14 +351,14 @@
 <Modal open={confirmState !== null} title={confirmState?.title ?? ""} onclose={() => !confirmBusy && (confirmState = null)}>
   <p style="margin: 6px 0 0; line-height: 1.55">{confirmState?.text}</p>
   {#snippet footer()}
-    <button class="btn" disabled={confirmBusy} onclick={() => (confirmState = null)}>Отмена</button>
+    <button class="btn" disabled={confirmBusy} onclick={() => (confirmState = null)}>{t("common.cancel")}</button>
     <button
       class="btn {confirmState?.danger ? 'btn-danger' : 'btn-primary'}"
       disabled={confirmBusy}
       onclick={runConfirm}
     >
       {#if confirmBusy}<span class="spinner" style="width: 13px; height: 13px"></span>{/if}
-      {confirmState?.okLabel ?? "ОК"}
+      {confirmState?.okLabel ?? "OK"}
     </button>
   {/snippet}
 </Modal>

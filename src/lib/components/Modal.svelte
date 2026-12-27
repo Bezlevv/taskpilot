@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { t } from "$lib/i18n.svelte";
   import Icon from "./Icon.svelte";
 
   let {
@@ -44,7 +45,7 @@
     >
       <div class="modal-head">
         <h3 class="modal-title">{title}</h3>
-        <button class="btn btn-ghost btn-icon" onclick={() => onclose?.()} aria-label="Закрыть">
+        <button class="btn btn-ghost btn-icon" onclick={() => onclose?.()} aria-label={t("common.close")}>
           <Icon name="x" size={16} />
         </button>
       </div>

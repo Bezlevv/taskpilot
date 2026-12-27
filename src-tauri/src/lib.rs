@@ -66,10 +66,19 @@ async fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot, String> {
 async fn kill_process(pid: u32, tree: bool) -> Result<String, String> {
     let n = win::processes::kill_process(pid, tree)?;
     Ok(if n > 1 {
-        format!("Завершено процессов: {}", n)
+        win::i18n::tr(
+            &format!("Завершено процессов: {}", n),
+            &format!("Terminated processes: {}", n),
+        )
     } else {
-        "Процесс завершён.".to_string()
+        win::i18n::tr("Процесс завершён.", "Process terminated.")
     })
+}
+
+#[tauri::command]
+async fn set_language(lang: String) -> Result<(), String> {
+    win::i18n::set_lang(&lang);
+    Ok(())
 }
 
 #[tauri::command]
@@ -97,7 +106,7 @@ async fn get_process_details(state: State<'_, AppState>, pid: u32) -> Result<Pro
 #[tauri::command]
 async fn open_file_location(path: String) -> Result<(), String> {
     if path.trim().is_empty() {
-        return Err("Путь к файлу неизвестен.".into());
+        return Err(win::i18n::tr("Путь к файлу неизвестен.", "File path is unknown."));
     }
     let clean = path.replace('"', "");
     std::process::Command::new("explorer.exe")
@@ -233,7 +242,10 @@ async fn relaunch_elevated(app: tauri::AppHandle) -> Result<(), String> {
         app.exit(0);
         Ok(())
     } else {
-        Err("Запуск от имени администратора отменён или не удался.".into())
+        Err(win::i18n::tr(
+            "Запуск от имени администратора отменён или не удался.",
+            "Elevation was cancelled or failed.",
+        ))
     }
 }
 
@@ -244,6 +256,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             kill_process,
+            set_language,
             suspend_process,
             set_priority,
             get_process_details,

@@ -13,6 +13,7 @@ import type {
 
 export const api = {
   getSnapshot: () => invoke<Snapshot>("get_snapshot"),
+  setLanguage: (lang: string) => invoke<void>("set_language", { lang }),
   killProcess: (pid: number, tree: boolean) => invoke<string>("kill_process", { pid, tree }),
   suspendProcess: (pid: number, suspend: boolean) =>
     invoke<void>("suspend_process", { pid, suspend }),

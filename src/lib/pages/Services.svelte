@@ -2,7 +2,8 @@
   import { api, errText } from "$lib/api";
   import { sys } from "$lib/system.svelte";
   import type { ServiceInfo } from "$lib/types";
-  import { START_TYPE_LABELS, SERVICE_STATE_LABELS } from "$lib/format";
+  import { startTypeLabel, serviceStateLabel } from "$lib/format";
+  import { t } from "$lib/i18n.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
   import Icon from "$lib/components/Icon.svelte";
 
@@ -97,17 +98,17 @@
 <div class="page">
   <div class="page-head">
     <div>
-      <h1 class="page-title">Службы</h1>
+      <h1 class="page-title">{t("services.title")}</h1>
       <div class="page-sub">
-        <span>Службы Windows: <b class="num" style="color: var(--text)">{services.length}</b></span>
+        <span>{t("services.sub", { n: services.length })}</span>
         <span class="faint">·</span>
-        <span>работают <b class="num" style="color: var(--text)">{runningCount}</b></span>
+        <span>{t("services.running_n", { n: runningCount })}</span>
         <span class="faint">·</span>
-        <span>показано {rows.length}</span>
+        <span>{t("services.shown", { n: rows.length })}</span>
       </div>
     </div>
     <div class="head-actions">
-      <button class="btn btn-sm" onclick={load} disabled={loading}><Icon name="refresh" size={13} /> Обновить</button>
+      <button class="btn btn-sm" onclick={load} disabled={loading}><Icon name="refresh" size={13} /> {t("common.refresh")}</button>
     </div>
   </div>
 
@@ -117,22 +118,22 @@
   {#if sys.snapshot && !sys.snapshot.elevated}
     <div class="banner">
       <Icon name="shield" size={15} />
-      <span>TaskPilot запущен без прав администратора: просмотр работает, а запуск и остановка служб могут быть запрещены. Кнопка «Запустить от администратора» — в разделе «Настройки».</span>
+      <span>{t("services.admin_banner")}</span>
     </div>
   {/if}
 
   <div class="toolbar">
     <div class="input" style="flex: 1; max-width: 380px">
       <Icon name="search" size={15} />
-      <input bind:value={query} placeholder="Поиск: название, имя службы, PID…" aria-label="Поиск служб" />
+      <input bind:value={query} placeholder={t("services.search_ph")} aria-label={t("services.search_aria")} />
       {#if query}
-        <button class="clear-btn" onclick={() => (query = "")} aria-label="Очистить"><Icon name="x" size={13} /></button>
+        <button class="clear-btn" onclick={() => (query = "")} aria-label={t("common.clear")}><Icon name="x" size={13} /></button>
       {/if}
     </div>
     <div class="seg">
-      <button class:active={filter === "all"} onclick={() => (filter = "all")}>Все</button>
-      <button class:active={filter === "running"} onclick={() => (filter = "running")}>Работающие</button>
-      <button class:active={filter === "stopped"} onclick={() => (filter = "stopped")}>Остановленные</button>
+      <button class:active={filter === "all"} onclick={() => (filter = "all")}>{t("services.filter.all")}</button>
+      <button class:active={filter === "running"} onclick={() => (filter = "running")}>{t("services.filter.running")}</button>
+      <button class:active={filter === "stopped"} onclick={() => (filter = "stopped")}>{t("services.filter.stopped")}</button>
     </div>
   </div>
 
@@ -141,11 +142,11 @@
       <table class="tp-table tbl-fixed">
         <thead>
           <tr>
-            <th>Служба</th>
-            <th style="width: 138px">Состояние</th>
-            <th style="width: 150px">Тип запуска</th>
+            <th>{t("services.col.service")}</th>
+            <th style="width: 138px">{t("services.col.state")}</th>
+            <th style="width: 150px">{t("services.col.start")}</th>
             <th class="num" style="width: 64px">PID</th>
-            <th style="width: 132px">Управление</th>
+            <th style="width: 132px">{t("services.col.control")}</th>
           </tr>
         </thead>
         <tbody>
@@ -159,7 +160,7 @@
               </td>
               <td>
                 <span class="chip" class:chip-ok={s.state === "running"} class:chip-warn={s.state !== "running" && s.state !== "stopped"}>
-                  <span class="dot {stateClass(s.state)}"></span>{SERVICE_STATE_LABELS[s.state] ?? s.state}
+                  <span class="dot {stateClass(s.state)}"></span>{serviceStateLabel(s.state)}
                 </span>
               </td>
               <td>
@@ -168,14 +169,14 @@
                   value={startTypeValue(s)}
                   disabled={!!busy[s.name] || !startTypeValue(s)}
                   onchange={(e) => changeStartType(s, e.currentTarget.value)}
-                  aria-label="Тип запуска службы {s.displayName}"
+                  aria-label={t("services.start_aria", { name: s.displayName })}
                 >
                   {#if !startTypeValue(s)}
-                    <option value="">{START_TYPE_LABELS[s.startType] ?? s.startType}</option>
+                    <option value="">{startTypeLabel(s.startType)}</option>
                   {/if}
-                  <option value="2">{START_TYPE_LABELS.auto}</option>
-                  <option value="3">{START_TYPE_LABELS.manual}</option>
-                  <option value="4">{START_TYPE_LABELS.disabled}</option>
+                  <option value="2">{startTypeLabel("auto")}</option>
+                  <option value="3">{startTypeLabel("manual")}</option>
+                  <option value="4">{startTypeLabel("disabled")}</option>
                 </select>
               </td>
               <td class="num">{s.pid > 0 ? s.pid : "—"}</td>
@@ -184,10 +185,10 @@
                   {#if busy[s.name]}
                     <span class="spinner" style="width: 14px; height: 14px"></span>
                   {:else if s.state === "running"}
-                    <button class="btn btn-sm btn-ghost" title="Остановить" onclick={() => act(s, "stop")}><Icon name="stop" size={13} /> Стоп</button>
-                    <button class="btn btn-sm btn-ghost" title="Перезапустить" onclick={() => act(s, "restart")}><Icon name="restart" size={13} /></button>
+                    <button class="btn btn-sm btn-ghost" title={t("services.btn.stop_title")} onclick={() => act(s, "stop")}><Icon name="stop" size={13} /> {t("services.btn.stop")}</button>
+                    <button class="btn btn-sm btn-ghost" title={t("services.btn.restart_title")} onclick={() => act(s, "restart")}><Icon name="restart" size={13} /></button>
                   {:else if s.state === "stopped"}
-                    <button class="btn btn-sm btn-ghost" title="Запустить" onclick={() => act(s, "start")}><Icon name="play" size={13} /> Запуск</button>
+                    <button class="btn btn-sm btn-ghost" title={t("services.btn.start_title")} onclick={() => act(s, "start")}><Icon name="play" size={13} /> {t("services.btn.start")}</button>
                   {:else}
                     <span class="faint">…</span>
                   {/if}
@@ -200,11 +201,11 @@
                 <div class="empty">
                   {#if loading}
                     <div class="spinner spinner-lg"></div>
-                    <div class="empty-title">Опрашиваем службы Windows…</div>
+                    <div class="empty-title">{t("services.loading")}</div>
                   {:else}
                     <Icon name="services" size={22} />
-                    <div class="empty-title">Службы не найдены</div>
-                    <div class="empty-sub">Измените запрос или фильтр</div>
+                    <div class="empty-title">{t("services.empty")}</div>
+                    <div class="empty-sub">{t("services.empty_sub")}</div>
                   {/if}
                 </div>
               </td>

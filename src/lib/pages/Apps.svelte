@@ -2,6 +2,7 @@
   import { api, errText } from "$lib/api";
   import type { CleanupReport, InstalledApp, Leftover } from "$lib/types";
   import { bytes, dateFromYmd, int } from "$lib/format";
+  import { t } from "$lib/i18n.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Monogram from "$lib/components/Monogram.svelte";
@@ -123,17 +124,15 @@
   async function proceedUninstall() {
     if (!target) return;
     step = "running";
-    busyMsg = quiet
-      ? "Запущено тихое удаление — дождитесь завершения…"
-      : "Запущен деинсталлятор. Завершите удаление в его окне…";
+    busyMsg = quiet ? t("apps.running.quiet_msg") : t("apps.running.interactive_msg");
     try {
       await api.launchUninstaller(target.hive, target.keyId, quiet);
-      busyMsg = "Поиск оставшихся файлов, папок, ярлыков и записей реестра…";
+      busyMsg = t("apps.running.scan_msg");
       const found = await api.scanAppLeftovers(target);
       const name = target.name;
       await loadApps();
       if (found.length === 0) {
-        toast("ok", `«${name}» удалён. Остатков не найдено — система чистая.`);
+        toast("ok", t("toast.app_removed_clean", { name }));
         step = "";
         target = null;
         return;
@@ -182,26 +181,26 @@
   }
 
   function kindLabel(kind: string): string {
-    if (kind === "registry") return "Реестр";
-    if (kind === "dir") return "Папка";
-    return "Файл";
+    if (kind === "registry") return t("apps.kind.registry");
+    if (kind === "dir") return t("apps.kind.dir");
+    return t("apps.kind.file");
   }
 </script>
 
 <div class="page">
   <div class="page-head">
     <div>
-      <h1 class="page-title">Приложения</h1>
+      <h1 class="page-title">{t("apps.title")}</h1>
       <div class="page-sub">
-        <span>Установленные программы: <b class="num" style="color: var(--text)">{apps.length}</b></span>
+        <span>{t("apps.sub_installed", { n: apps.length })}</span>
         <span class="faint">·</span>
-        <span>оценочный размер {bytes(totalSize)}</span>
+        <span>{t("apps.sub_size", { s: bytes(totalSize) })}</span>
         <span class="faint">·</span>
-        <span>удаление с полной очисткой остатков</span>
+        <span>{t("apps.sub_cleanup")}</span>
       </div>
     </div>
     <div class="head-actions">
-      <button class="btn btn-sm" onclick={loadApps} disabled={loading}><Icon name="refresh" size={13} /> Обновить</button>
+      <button class="btn btn-sm" onclick={loadApps} disabled={loading}><Icon name="refresh" size={13} /> {t("common.refresh")}</button>
     </div>
   </div>
 
@@ -212,13 +211,13 @@
   <div class="toolbar">
     <div class="input" style="flex: 1; max-width: 400px">
       <Icon name="search" size={15} />
-      <input bind:value={query} placeholder="Поиск: название или издатель…" aria-label="Поиск приложений" />
+      <input bind:value={query} placeholder={t("apps.search_ph")} aria-label={t("apps.search_aria")} />
       {#if query}
-        <button class="clear-btn" onclick={() => (query = "")} aria-label="Очистить"><Icon name="x" size={13} /></button>
+        <button class="clear-btn" onclick={() => (query = "")} aria-label={t("common.clear")}><Icon name="x" size={13} /></button>
       {/if}
     </div>
     <span class="faint" style="font-size: 12px">
-      «Удалить» запускает штатный деинсталлятор, затем TaskPilot находит и чистит остатки: папки, кэш, временные файлы, ярлыки и записи реестра
+      {t("apps.hint")}
     </span>
   </div>
 
@@ -228,19 +227,19 @@
         <thead>
           <tr>
             <th class="sortable" onclick={() => setSort("name")}>
-              Приложение
+              {t("apps.col.app")}
               {#if sortKey === "name"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
             <th class="sortable" style="width: 176px" onclick={() => setSort("publisher")}>
-              Издатель
+              {t("apps.col.publisher")}
               {#if sortKey === "publisher"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
             <th class="sortable num" style="width: 92px" onclick={() => setSort("sizeBytes")}>
-              Размер
+              {t("apps.col.size")}
               {#if sortKey === "sizeBytes"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
             <th class="sortable" style="width: 106px" onclick={() => setSort("installDate")}>
-              Установлено
+              {t("apps.col.installed")}
               {#if sortKey === "installDate"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
             <th style="width: 120px"></th>
@@ -259,7 +258,7 @@
                   <div style="min-width: 0; flex: 1">
                     <div class="cell-ellipsis app-name" title={a.name}>{a.name}</div>
                     <div class="faint cell-ellipsis" style="font-size: 11.5px">
-                      {a.version ? `Версия ${a.version} · ` : ""}{a.locationHint}
+                      {a.version ? `${t("apps.version", { v: a.version })} · ` : ""}{a.locationHint}
                     </div>
                   </div>
                 </div>
@@ -269,7 +268,7 @@
               <td class="num">{dateFromYmd(a.installDate)}</td>
               <td class="num">
                 <button class="btn btn-sm btn-danger-ghost" onclick={() => startUninstall(a)}>
-                  <Icon name="trash" size={13} /> Удалить
+                  <Icon name="trash" size={13} /> {t("apps.remove")}
                 </button>
               </td>
             </tr>
@@ -279,11 +278,11 @@
                 <div class="empty">
                   {#if loading}
                     <div class="spinner spinner-lg"></div>
-                    <div class="empty-title">Читаем список установленных программ…</div>
+                    <div class="empty-title">{t("apps.loading")}</div>
                   {:else}
                     <Icon name="apps" size={22} />
-                    <div class="empty-title">Приложения не найдены</div>
-                    <div class="empty-sub">Измените запрос поиска</div>
+                    <div class="empty-title">{t("apps.empty_title")}</div>
+                    <div class="empty-sub">{t("apps.empty_sub")}</div>
                   {/if}
                 </div>
               </td>
@@ -296,7 +295,7 @@
 </div>
 
 <!-- Step 1: confirm -->
-<Modal open={step === "confirm" && !!target} title="Удалить приложение?" size="md" onclose={closeWizard}>
+<Modal open={step === "confirm" && !!target} title={t("apps.wizard.title")} size="md" onclose={closeWizard}>
   {#if target}
     <div class="app-card">
       {#if target.iconPath && appIcons[target.iconPath]}
@@ -307,56 +306,54 @@
       <div style="min-width: 0">
         <div style="font-weight: 650; color: var(--text)" class="ellipsis">{target.name}</div>
         <div class="faint" style="font-size: 12px">
-          {target.publisher || "Издатель неизвестен"}{target.version ? ` · ${target.version}` : ""}{target.sizeBytes > 0 ? ` · ${bytes(target.sizeBytes)}` : ""}
+          {target.publisher || t("apps.wizard.unknown_pub")}{target.version ? ` · ${target.version}` : ""}{target.sizeBytes > 0 ? ` · ${bytes(target.sizeBytes)}` : ""}
         </div>
       </div>
     </div>
     <p style="line-height: 1.55; margin: 12px 0 10px">
-      Сначала запустится штатный деинсталлятор приложения. После его завершения TaskPilot просканирует систему и покажет найденные остатки — папки установки и данных, кэш, временные файлы, ярлыки и записи реестра, — чтобы вы могли удалить всё лишнее.
+      {t("apps.wizard.explain")}
     </p>
     <div class="quiet-row" class:disabled={!canQuiet}>
       <div>
-        <div style="color: var(--text); font-weight: 550">Тихая деинсталляция</div>
+        <div style="color: var(--text); font-weight: 550">{t("apps.wizard.quiet")}</div>
         <div class="faint" style="font-size: 12px">
-          {#if canQuiet}
-            Без окон и вопросов мастера — если приложение поддерживает беззвучное удаление
-          {:else}
-            Приложение не поддерживает тихое удаление — мастер откроется в обычном режиме
-          {/if}
+          {canQuiet ? t("apps.wizard.quiet_ok") : t("apps.wizard.quiet_no")}
         </div>
       </div>
-      <Toggle bind:checked={quiet} disabled={!canQuiet} label="Тихая деинсталляция" />
+      <Toggle bind:checked={quiet} disabled={!canQuiet} label={t("apps.wizard.quiet")} />
     </div>
   {/if}
   {#snippet footer()}
-    <button class="btn" onclick={closeWizard}>Отмена</button>
-    <button class="btn btn-danger" onclick={proceedUninstall}><Icon name="trash" size={14} /> Удалить приложение</button>
+    <button class="btn" onclick={closeWizard}>{t("common.cancel")}</button>
+    <button class="btn btn-danger" onclick={proceedUninstall}><Icon name="trash" size={14} /> {t("apps.wizard.remove_btn")}</button>
   {/snippet}
 </Modal>
 
 <!-- Step 2: running -->
-<Modal open={step === "running"} title="Деинсталляция…" size="md" onclose={() => {}}>
+<Modal open={step === "running"} title={t("apps.running.title")} size="md" onclose={() => {}}>
   <div class="run-box">
     <div class="spinner spinner-lg"></div>
     <div>
       <div style="color: var(--text); font-weight: 600">{busyMsg}</div>
       <div class="faint" style="font-size: 12px; margin-top: 4px">
-        Не закрывайте окно деинсталлятора до завершения. Ожидание может занять несколько минут.
+        {t("apps.running.hint")}
       </div>
     </div>
   </div>
 </Modal>
 
 <!-- Step 3: leftovers -->
-<Modal open={step === "leftovers"} title={`Остатки после удаления: ${target?.name ?? ""}`} size="lg" onclose={closeWizard}>
+<Modal open={step === "leftovers"} title={t("apps.leftovers.title", { name: target?.name ?? "" })} size="lg" onclose={closeWizard}>
   {#if cleanError}
     <div class="banner banner-err"><Icon name="alert" size={15} /><span>{cleanError}</span></div>
   {/if}
   <div class="row" style="margin-bottom: 10px; flex-wrap: wrap">
-    <span class="muted">Найдено остатков: <b style="color: var(--text)">{leftovers.length}</b> на <b style="color: var(--text)">{bytes(leftovers.reduce((a, l) => a + l.sizeBytes, 0))}</b>. Отметьте то, что нужно удалить:</span>
+    <span class="muted">
+      {t("apps.leftovers.summary", { n: leftovers.length, size: bytes(leftovers.reduce((a, l) => a + l.sizeBytes, 0)) })}
+    </span>
     <span class="spacer"></span>
-    <button class="btn btn-sm" onclick={() => toggleAllLeftovers(true)}>Выбрать все</button>
-    <button class="btn btn-sm" onclick={() => toggleAllLeftovers(false)}>Снять все</button>
+    <button class="btn btn-sm" onclick={() => toggleAllLeftovers(true)}>{t("apps.leftovers.select_all")}</button>
+    <button class="btn btn-sm" onclick={() => toggleAllLeftovers(false)}>{t("apps.leftovers.select_none")}</button>
   </div>
   <div class="lo-list">
     {#each leftovers as l (keyOf(l))}
@@ -372,54 +369,54 @@
     {/each}
   </div>
   {#snippet footer()}
-    <button class="btn btn-ghost" onclick={closeWizard}>Пропустить и закрыть</button>
+    <button class="btn btn-ghost" onclick={closeWizard}>{t("apps.leftovers.skip")}</button>
     <button class="btn btn-danger" disabled={selectedLeftovers.length === 0} onclick={removeLeftovers}>
-      <Icon name="trash" size={14} /> Удалить выбранное ({selectedLeftovers.length}{selectedBytes > 0 ? ` · ${bytes(selectedBytes)}` : ""})
+      <Icon name="trash" size={14} /> {t("apps.leftovers.remove_btn", { n: selectedLeftovers.length, size: selectedBytes > 0 ? ` · ${bytes(selectedBytes)}` : "" })}
     </button>
   {/snippet}
 </Modal>
 
 <!-- Step 4: cleaning -->
-<Modal open={step === "cleaning"} title="Очистка остатков…" size="md" onclose={() => {}}>
+<Modal open={step === "cleaning"} title={t("apps.cleaning.title")} size="md" onclose={() => {}}>
   <div class="run-box">
     <div class="spinner spinner-lg"></div>
     <div>
-      <div style="color: var(--text); font-weight: 600">Удаляем выбранные файлы, папки и записи реестра…</div>
-      <div class="faint" style="font-size: 12px; margin-top: 4px">Это может занять несколько секунд</div>
+      <div style="color: var(--text); font-weight: 600">{t("apps.cleaning.msg")}</div>
+      <div class="faint" style="font-size: 12px; margin-top: 4px">{t("apps.cleaning.hint")}</div>
     </div>
   </div>
 </Modal>
 
 <!-- Step 5: result -->
-<Modal open={step === "result"} title="Очистка завершена" size="lg" onclose={closeWizard}>
+<Modal open={step === "result"} title={t("apps.result.title")} size="lg" onclose={closeWizard}>
   {#if report}
     <div class="res-grid">
       <div class="res-card">
-        <span class="faint">Удалено элементов</span>
+        <span class="faint">{t("apps.result.removed")}</span>
         <b class="num">{report.removed.length}</b>
       </div>
       <div class="res-card">
-        <span class="faint">Освобождено места</span>
+        <span class="faint">{t("apps.result.freed")}</span>
         <b class="num">{bytes(report.freedBytes)}</b>
       </div>
       <div class="res-card">
-        <span class="faint">Не удалось удалить</span>
+        <span class="faint">{t("apps.result.failed")}</span>
         <b class="num" class:err-text={report.failed.length > 0}>{report.failed.length}</b>
       </div>
     </div>
     {#if report.failed.length > 0}
-      <div class="sec-title" style="margin-top: 14px">Не удалось удалить:</div>
+      <div class="sec-title" style="margin-top: 14px">{t("apps.result.failed_title")}</div>
       <div class="fail-list">
         {#each report.failed as f (f)}
           <div class="mono fail-item">{f}</div>
         {/each}
       </div>
       <div class="faint" style="font-size: 12px; margin-top: 8px">
-        Обычно причина — файлы заняты запущенным приложением или не хватает прав администратора. Закройте приложение и повторите сканирование.
+        {t("apps.result.failed_hint")}
       </div>
     {/if}
     {#if report.removed.length > 0}
-      <div class="sec-title" style="margin-top: 14px">Удалённые элементы:</div>
+      <div class="sec-title" style="margin-top: 14px">{t("apps.result.removed_title")}</div>
       <div class="fail-list">
         {#each report.removed as r (r)}
           <div class="mono ok-text" style="word-break: break-all">{r}</div>
@@ -428,7 +425,7 @@
     {/if}
   {/if}
   {#snippet footer()}
-    <button class="btn btn-primary" onclick={closeWizard}>Готово</button>
+    <button class="btn btn-primary" onclick={closeWizard}>{t("apps.result.done")}</button>
   {/snippet}
 </Modal>
 

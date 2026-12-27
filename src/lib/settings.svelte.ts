@@ -1,5 +1,6 @@
 export type Theme = "dark" | "light";
 export type Density = "comfortable" | "compact";
+export type Language = "ru" | "en";
 
 export interface WidgetFlags {
   cpu: boolean;
@@ -15,6 +16,7 @@ export interface WidgetFlags {
 export interface SettingsShape {
   theme: Theme;
   density: Density;
+  language: Language;
   intervalMs: number;
   confirmKill: boolean;
   widgets: WidgetFlags;
@@ -25,6 +27,7 @@ const KEY = "taskpilot.settings.v1";
 const defaults: SettingsShape = {
   theme: "dark",
   density: "comfortable",
+  language: "ru",
   intervalMs: 1000,
   confirmKill: true,
   widgets: {
@@ -47,6 +50,7 @@ function load(): SettingsShape {
     return {
       ...clone(defaults),
       ...p,
+      language: p.language === "en" ? "en" : "ru",
       widgets: { ...defaults.widgets, ...(p.widgets ?? {}) },
     };
   } catch {
@@ -72,6 +76,7 @@ export function resetSettings() {
   const d = clone(defaults);
   settings.theme = d.theme;
   settings.density = d.density;
+  settings.language = d.language;
   settings.intervalMs = d.intervalMs;
   settings.confirmKill = d.confirmKill;
   settings.widgets = d.widgets;

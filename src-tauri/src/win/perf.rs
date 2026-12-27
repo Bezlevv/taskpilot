@@ -384,7 +384,7 @@ fn sample_gpus(
         luids.dedup();
         for luid in luids {
             gpus.push(GpuStats {
-                name: "Графический адаптер".to_string(),
+                name: super::i18n::tr("Графический адаптер", "Graphics adapter"),
                 utilization_pct: adapter_util.get(&luid).copied().unwrap_or(0.0).clamp(0.0, 100.0) as f32,
                 dedicated_used: mem_dedicated.get(&luid).copied().unwrap_or(0),
                 dedicated_total: 0,

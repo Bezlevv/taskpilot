@@ -2,6 +2,7 @@
   import { api, errText } from "$lib/api";
   import type { StartupItem } from "$lib/types";
   import { toast, toastError } from "$lib/toast.svelte";
+  import { t } from "$lib/i18n.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Toggle from "$lib/components/Toggle.svelte";
 
@@ -51,7 +52,7 @@
       await api.setStartup(it, value);
       const idx = items.findIndex((x) => keyOf(x) === k);
       if (idx >= 0) items[idx] = { ...items[idx], enabled: value };
-      toast("ok", value ? `Автозагрузка включена: ${it.name}` : `Автозагрузка отключена: ${it.name}`);
+      toast("ok", t(value ? "toast.startup_on" : "toast.startup_off", { name: it.name }));
     } catch (e) {
       toastError(e);
     } finally {
@@ -77,16 +78,16 @@
 <div class="page">
   <div class="page-head">
     <div>
-      <h1 class="page-title">Автозагрузка</h1>
+      <h1 class="page-title">{t("startup.title")}</h1>
       <div class="page-sub">
-        <span>Программы, запускаемые при входе в систему</span>
+        <span>{t("startup.sub")}</span>
         <span class="faint">·</span>
-        <span>включено <b class="num" style="color: var(--text)">{enabledCount}</b> из <b class="num" style="color: var(--text)">{items.length}</b></span>
+        <span>{t("startup.enabled_of", { e: enabledCount, n: items.length })}</span>
       </div>
     </div>
     <div class="head-actions">
       <button class="btn btn-sm" onclick={load} disabled={loading}>
-        <Icon name="refresh" size={13} /> Обновить
+        <Icon name="refresh" size={13} /> {t("common.refresh")}
       </button>
     </div>
   </div>
@@ -98,13 +99,13 @@
   <div class="toolbar">
     <div class="input" style="flex: 1; max-width: 380px">
       <Icon name="search" size={15} />
-      <input bind:value={query} placeholder="Поиск по названию или команде…" aria-label="Поиск в автозагрузке" />
+      <input bind:value={query} placeholder={t("startup.search_ph")} aria-label={t("startup.search_aria")} />
       {#if query}
-        <button class="clear-btn" onclick={() => (query = "")} aria-label="Очистить"><Icon name="x" size={13} /></button>
+        <button class="clear-btn" onclick={() => (query = "")} aria-label={t("common.clear")}><Icon name="x" size={13} /></button>
       {/if}
     </div>
     <span class="faint" style="font-size: 12px">
-      Выключение не удаляет запись — Windows просто пропускает её при входе (как в диспетчере задач)
+      {t("startup.hint")}
     </span>
   </div>
 
@@ -113,17 +114,17 @@
       <table class="tp-table tbl-fixed">
         <thead>
           <tr>
-            <th style="width: 54px" class="num">Вкл</th>
-            <th style="width: 222px">Название</th>
-            <th>Команда запуска</th>
-            <th style="width: 196px">Источник</th>
+            <th style="width: 54px" class="num">{t("startup.col.on")}</th>
+            <th style="width: 222px">{t("startup.col.name")}</th>
+            <th>{t("startup.col.cmd")}</th>
+            <th style="width: 196px">{t("startup.col.source")}</th>
           </tr>
         </thead>
         <tbody>
           {#each rows as it (keyOf(it))}
             <tr class:disabled-row={!it.enabled}>
               <td class="num">
-                <Toggle checked={it.enabled} disabled={!!busy[keyOf(it)]} label={`Автозагрузка: ${it.name}`} onchange={(v) => toggle(it, v)} />
+                <Toggle checked={it.enabled} disabled={!!busy[keyOf(it)]} label={t("startup.toggle_aria", { name: displayName(it) })} onchange={(v) => toggle(it, v)} />
               </td>
               <td>
                 <span class="cell-ellipsis" style="font-weight: 550" title={it.name}>{displayName(it)}</span>
@@ -141,11 +142,11 @@
                 <div class="empty">
                   {#if loading}
                     <div class="spinner spinner-lg"></div>
-                    <div class="empty-title">Читаем реестр и папки автозагрузки…</div>
+                    <div class="empty-title">{t("startup.loading")}</div>
                   {:else}
                     <Icon name="startup" size={22} />
-                    <div class="empty-title">Записи автозагрузки не найдены</div>
-                    <div class="empty-sub">Нет программ, запускаемых при входе в систему</div>
+                    <div class="empty-title">{t("startup.empty_title")}</div>
+                    <div class="empty-sub">{t("startup.empty_sub")}</div>
                   {/if}
                 </div>
               </td>

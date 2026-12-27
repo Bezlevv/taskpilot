@@ -1,7 +1,9 @@
 <script lang="ts">
   import Icon from "$lib/components/Icon.svelte";
   import Sparkline from "$lib/components/Sparkline.svelte";
-  import { toast, toastError } from "$lib/toast.svelte";
+  import { t } from "$lib/i18n.svelte";
+  import { locale } from "$lib/format";
+  import { toast } from "$lib/toast.svelte";
 
   type Phase = "idle" | "ping" | "download" | "upload" | "done" | "error" | "aborted";
 
@@ -28,7 +30,6 @@
   }
 
   let phase = $state<Phase>("idle");
-  let statusText = $state("Готов к проверке");
   let liveMbps = $state(0);
   let progress = $state(0);
   let pingMs = $state(0);
@@ -43,19 +44,34 @@
   let xhr: XMLHttpRequest | null = null;
 
   let runningView = $derived(phase === "ping" || phase === "download" || phase === "upload");
+  let statusText = $derived(
+    phase === "ping"
+      ? t("speed.status.ping")
+      : phase === "download"
+        ? t("speed.status.download")
+        : phase === "upload"
+          ? t("speed.status.upload")
+          : phase === "done"
+            ? t("speed.status.done")
+            : phase === "aborted"
+              ? t("speed.status.aborted")
+              : phase === "error"
+                ? t("speed.status.error")
+                : t("speed.status.idle"),
+  );
   let heroValue = $derived(
     phase === "download" ? liveMbps : phase === "upload" ? liveMbps : downMbps > 0 ? downMbps : liveMbps,
   );
   let heroLabel = $derived(
     phase === "download"
-      ? "Скорость получения"
+      ? t("speed.hero.download")
       : phase === "upload"
-        ? "Скорость отдачи"
+        ? t("speed.hero.upload")
         : phase === "ping"
-          ? "Проверка задержки"
+          ? t("speed.status.ping_short")
           : downMbps > 0
-            ? "Результат: получение"
-            : "Скорость соединения",
+            ? t("speed.hero.result_down")
+            : t("speed.hero.idle"),
   );
   let heroColor = $derived(phase === "upload" ? "var(--c-disk)" : "var(--c-net)");
 
@@ -95,7 +111,7 @@
       cache: "no-store",
       signal,
     });
-    if (!res.ok || !res.body) throw new Error(`Сервер вернул HTTP ${res.status}`);
+    if (!res.ok || !res.body) throw new Error(t("speed.err.http", { s: res.status }));
     const reader = res.body.getReader();
     let received = 0;
     let started = 0;
@@ -117,7 +133,7 @@
       }
     }
     const elapsed = Math.max(0.001, (performance.now() - (started || performance.now())) / 1000);
-    if (received <= 0) throw new Error("Сервер не передал данные");
+    if (received <= 0) throw new Error(t("speed.err.no_data"));
     return (received * 8) / elapsed / 1e6;
   }
 
@@ -149,12 +165,12 @@
           const elapsed = Math.max(0.001, (performance.now() - t0) / 1000);
           resolve((UPLOAD_BYTES * 8) / elapsed / 1e6);
         } else {
-          reject(new Error(`Сервер вернул HTTP ${x.status}`));
+          reject(new Error(t("speed.err.http", { s: x.status })));
         }
       };
-      x.onerror = () => reject(new Error("Ошибка сети при отправке данных"));
-      x.onabort = () => reject(new DOMException("Отменено", "AbortError"));
-      x.ontimeout = () => reject(new Error("Превышено время ожидания отправки"));
+      x.onerror = () => reject(new Error(t("speed.err.upload_network")));
+      x.onabort = () => reject(new DOMException(t("speed.err.aborted"), "AbortError"));
+      x.ontimeout = () => reject(new Error(t("speed.err.upload_timeout")));
       x.timeout = 180_000;
       x.send(payload);
     });
@@ -174,20 +190,17 @@
     jitterMs = 0;
     try {
       phase = "ping";
-      statusText = "Проверка задержки (ping)…";
       const p = await measurePing();
       pingMs = p.ping;
       jitterMs = p.jitter;
 
       phase = "download";
-      statusText = "Измерение скорости получения данных…";
       progress = 0;
       samples = [];
       downMbps = await measureDownload();
       progress = 100;
 
       phase = "upload";
-      statusText = "Измерение скорости отдачи данных…";
       liveMbps = 0;
       progress = 0;
       samples = [];
@@ -195,25 +208,22 @@
       progress = 100;
 
       phase = "done";
-      statusText = "Тест завершён";
       liveMbps = 0;
       history = [
         { ts: Date.now(), downMbps, upMbps, pingMs, jitterMs },
         ...history,
       ].slice(0, 8);
       saveHistory();
-      toast("ok", `Скорость: ${downMbps.toFixed(1)} Мбит/с получение · ${upMbps.toFixed(1)} Мбит/с отдача`);
+      toast("ok", t("speed.toast_done", { d: downMbps.toFixed(1), u: upMbps.toFixed(1) }));
     } catch (e) {
       const name = e instanceof DOMException || e instanceof Error ? e.name : "";
       if (name === "AbortError") {
         phase = "aborted";
-        statusText = "Тест отменён";
         liveMbps = 0;
       } else {
         phase = "error";
-        statusText = "Ошибка теста";
         errorText =
-          e instanceof Error ? e.message : typeof e === "string" ? e : "Проверьте подключение к интернету";
+          e instanceof Error ? e.message : typeof e === "string" ? e : t("speed.error_suffix");
         liveMbps = 0;
       }
     } finally {
@@ -235,7 +245,7 @@
   function clearHistory() {
     history = [];
     saveHistory();
-    toast("info", "История замеров очищена.");
+    toast("info", t("speed.toast_cleared"));
   }
 
   function mbpsToMBps(mbps: number): string {
@@ -244,7 +254,7 @@
   }
 
   function fmtTime(ts: number): string {
-    return new Date(ts).toLocaleString("ru-RU", {
+    return new Date(ts).toLocaleString(locale(), {
       day: "2-digit",
       month: "2-digit",
       hour: "2-digit",
@@ -256,19 +266,19 @@
 <div class="page">
   <div class="page-head">
     <div>
-      <h1 class="page-title">Скорость сети</h1>
+      <h1 class="page-title">{t("speed.title")}</h1>
       <div class="page-sub">
-        <span>Тест задержки, скорости получения и отдачи через серверы Cloudflare</span>
+        <span>{t("speed.sub")}</span>
       </div>
     </div>
     <div class="head-actions">
       {#if history.length > 0 && !runningView}
-        <button class="btn btn-sm btn-ghost" onclick={clearHistory}><Icon name="trash" size={13} /> Очистить историю</button>
+        <button class="btn btn-sm btn-ghost" onclick={clearHistory}><Icon name="trash" size={13} /> {t("speed.clear_history")}</button>
       {/if}
       {#if runningView}
-        <button class="btn btn-danger" onclick={cancelTest}><Icon name="stop" size={14} /> Отменить тест</button>
+        <button class="btn btn-danger" onclick={cancelTest}><Icon name="stop" size={14} /> {t("speed.cancel")}</button>
       {:else}
-        <button class="btn btn-primary" onclick={runTest}><Icon name="speed" size={15} /> {phase === "done" || history.length ? "Повторить тест" : "Начать тест"}</button>
+        <button class="btn btn-primary" onclick={runTest}><Icon name="speed" size={15} /> {phase === "done" || history.length ? t("speed.retry") : t("speed.start")}</button>
       {/if}
     </div>
   </div>
@@ -284,13 +294,15 @@
       </div>
       <div class="hero-value num" style="color: {runningView ? heroColor : 'var(--text)'}">
         {heroValue > 0 ? heroValue.toFixed(1) : "—"}
-        <span class="hero-unit">Мбит/с</span>
+        <span class="hero-unit">{t("common.mbps")}</span>
       </div>
       <div class="muted num" style="margin-bottom: 10px">
         {#if heroValue > 0}
-          ≈ {mbpsToMBps(heroValue)} МБ/с ({phase === "download" || phase === "upload" ? "текущая скорость" : "получение"})
+          {phase === "download" || phase === "upload"
+            ? t("speed.hero.approx_current", { mb: mbpsToMBps(heroValue) })
+            : t("speed.hero.approx_download", { mb: mbpsToMBps(heroValue) })}
         {:else}
-          {runningView ? "Ожидание первых данных…" : "Нажмите «Начать тест», чтобы измерить скорость соединения"}
+          {runningView ? t("speed.waiting_data") : t("speed.idle_hint")}
         {/if}
       </div>
       <Sparkline data={samples} color={heroColor} height={74} floorMax={10} grid />
@@ -298,38 +310,38 @@
         <i style="width: {runningView ? progress : phase === "done" ? 100 : 0}%"></i>
       </div>
       <div class="row" style="margin-top: 6px; font-size: 11.5px">
-        <span class="faint">{runningView ? `Выполнено ${progress.toFixed(0)}%` : phase === "done" ? "Тест завершён" : ""}</span>
+        <span class="faint">{runningView ? t("speed.progress_done", { p: progress.toFixed(0) }) : phase === "done" ? t("speed.progress_finished") : ""}</span>
         <span class="spacer"></span>
-        <span class="faint num">Получение ≈ 25 МБ · Отдача ≈ 10 МБ</span>
+        <span class="faint num">{t("speed.traffic_est")}</span>
       </div>
       {#if errorText}
         <div class="banner banner-err" style="margin: 12px 0 0">
           <Icon name="alert" size={15} />
-          <span>{errorText}. Проверьте подключение к интернету или попробуйте позже.</span>
+          <span>{errorText}. {t("speed.error_suffix")}</span>
         </div>
       {/if}
     </section>
 
     <div class="grid" style="grid-template-columns: 1fr 1fr; align-content: start">
       <section class="card card-pad res">
-        <div class="row"><span class="res-ic" style="--ic: var(--c-net)"><Icon name="download" size={15} /></span><span class="faint">Получение</span></div>
-        <div class="res-val num">{downMbps > 0 ? downMbps.toFixed(1) : "—"} <small>Мбит/с</small></div>
-        <div class="faint res-sub num">{downMbps > 0 ? `${mbpsToMBps(downMbps)} МБ/с` : "download"}</div>
+        <div class="row"><span class="res-ic" style="--ic: var(--c-net)"><Icon name="download" size={15} /></span><span class="faint">{t("speed.res.download")}</span></div>
+        <div class="res-val num">{downMbps > 0 ? downMbps.toFixed(1) : "—"} <small>{t("common.mbps")}</small></div>
+        <div class="faint res-sub num">{downMbps > 0 ? `${mbpsToMBps(downMbps)} ${t("speed.unit_mb_s")}` : t("speed.res.sub.download")}</div>
       </section>
       <section class="card card-pad res">
-        <div class="row"><span class="res-ic" style="--ic: var(--c-disk)"><Icon name="upload" size={15} /></span><span class="faint">Отдача</span></div>
-        <div class="res-val num">{upMbps > 0 ? upMbps.toFixed(1) : "—"} <small>Мбит/с</small></div>
-        <div class="faint res-sub num">{upMbps > 0 ? `${mbpsToMBps(upMbps)} МБ/с` : "upload"}</div>
+        <div class="row"><span class="res-ic" style="--ic: var(--c-disk)"><Icon name="upload" size={15} /></span><span class="faint">{t("speed.res.upload")}</span></div>
+        <div class="res-val num">{upMbps > 0 ? upMbps.toFixed(1) : "—"} <small>{t("common.mbps")}</small></div>
+        <div class="faint res-sub num">{upMbps > 0 ? `${mbpsToMBps(upMbps)} ${t("speed.unit_mb_s")}` : t("speed.res.sub.upload")}</div>
       </section>
       <section class="card card-pad res">
-        <div class="row"><span class="res-ic" style="--ic: var(--accent)"><Icon name="clock" size={15} /></span><span class="faint">Задержка (ping)</span></div>
-        <div class="res-val num">{pingMs > 0 ? pingMs.toFixed(0) : "—"} <small>мс</small></div>
-        <div class="faint res-sub num">до ближайшего сервера</div>
+        <div class="row"><span class="res-ic" style="--ic: var(--accent)"><Icon name="clock" size={15} /></span><span class="faint">{t("speed.res.ping")}</span></div>
+        <div class="res-val num">{pingMs > 0 ? pingMs.toFixed(0) : "—"} <small>{t("common.ms")}</small></div>
+        <div class="faint res-sub num">{t("speed.res.ping_sub")}</div>
       </section>
       <section class="card card-pad res">
-        <div class="row"><span class="res-ic" style="--ic: var(--c-cpu)"><Icon name="performance" size={15} /></span><span class="faint">Джиттер</span></div>
-        <div class="res-val num">{jitterMs > 0 ? jitterMs.toFixed(1) : "—"} <small>мс</small></div>
-        <div class="faint res-sub num">разброс задержки</div>
+        <div class="row"><span class="res-ic" style="--ic: var(--c-cpu)"><Icon name="performance" size={15} /></span><span class="faint">{t("speed.res.jitter")}</span></div>
+        <div class="res-val num">{jitterMs > 0 ? jitterMs.toFixed(1) : "—"} <small>{t("common.ms")}</small></div>
+        <div class="faint res-sub num">{t("speed.res.jitter_sub")}</div>
       </section>
     </div>
   </div>
@@ -337,26 +349,26 @@
   {#if history.length > 0}
     <section class="card" style="overflow: hidden; margin-bottom: var(--gap)">
       <div class="card-pad" style="padding-bottom: 8px">
-        <div class="card-title"><span class="icon-dot" style="background: var(--c-net)"></span>История замеров</div>
+        <div class="card-title"><span class="icon-dot" style="background: var(--c-net)"></span>{t("speed.history_title")}</div>
       </div>
       <table class="tp-table">
         <thead>
           <tr>
-            <th>Дата и время</th>
-            <th class="num">Получение</th>
-            <th class="num">Отдача</th>
-            <th class="num">Ping</th>
-            <th class="num">Джиттер</th>
+            <th>{t("speed.col.datetime")}</th>
+            <th class="num">{t("speed.col.down")}</th>
+            <th class="num">{t("speed.col.up")}</th>
+            <th class="num">{t("speed.col.ping")}</th>
+            <th class="num">{t("speed.col.jitter")}</th>
           </tr>
         </thead>
         <tbody>
           {#each history as r (r.ts)}
             <tr>
               <td class="num">{fmtTime(r.ts)}</td>
-              <td class="num ok-text"><b>{r.downMbps.toFixed(1)}</b> Мбит/с</td>
-              <td class="num warn-text"><b>{r.upMbps.toFixed(1)}</b> Мбит/с</td>
-              <td class="num">{r.pingMs.toFixed(0)} мс</td>
-              <td class="num">{r.jitterMs.toFixed(1)} мс</td>
+              <td class="num ok-text"><b>{r.downMbps.toFixed(1)}</b> {t("common.mbps")}</td>
+              <td class="num warn-text"><b>{r.upMbps.toFixed(1)}</b> {t("common.mbps")}</td>
+              <td class="num">{r.pingMs.toFixed(0)} {t("common.ms")}</td>
+              <td class="num">{r.jitterMs.toFixed(1)} {t("common.ms")}</td>
             </tr>
           {/each}
         </tbody>
@@ -367,9 +379,7 @@
   <div class="banner" style="align-items: flex-start">
     <Icon name="info" size={15} />
     <div>
-      Тест загружает около 25 МБ (получение) и отправляет около 10 МБ (отдача) через публичный сервис
-      <b>speed.cloudflare.com</b>. Результат зависит от текущей нагрузки сети, Wi-Fi и тарифа провайдера; при лимитированном
-      трафике учитывайте объём передачи.
+      {t("speed.banner_pre")}<b>speed.cloudflare.com</b>{t("speed.banner_post")}
     </div>
   </div>
 </div>

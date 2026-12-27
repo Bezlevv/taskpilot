@@ -2,26 +2,32 @@
   import { settings, resetSettings } from "$lib/settings.svelte";
   import { sys } from "$lib/system.svelte";
   import { api } from "$lib/api";
+  import { t } from "$lib/i18n.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Toggle from "$lib/components/Toggle.svelte";
 
-  const widgetList: { key: "cpu" | "memory" | "disk" | "network" | "gpu" | "cores" | "top" | "system"; label: string; desc: string; icon: string }[] = [
-    { key: "cpu", label: "Процессор", desc: "График загрузки ЦП и плитка в верхнем ряду", icon: "cpu" },
-    { key: "memory", label: "Память", desc: "Кольцевая диаграмма и распределение ОЗУ", icon: "memory" },
-    { key: "disk", label: "Диск", desc: "Активность, чтение и запись", icon: "disk" },
-    { key: "network", label: "Сеть", desc: "Скорость получения и отдачи по адаптерам", icon: "network" },
-    { key: "gpu", label: "Графический процессор", desc: "Загрузка GPU и видеопамять", icon: "gpu" },
-    { key: "cores", label: "Графики ядер", desc: "Мини-графики по каждому логическому ядру", icon: "performance" },
-    { key: "top", label: "Топ процессов", desc: "Самые ресурсоёмкие процессы", icon: "processes" },
-    { key: "system", label: "О системе", desc: "Компьютер, ОС, процессор, время работы", icon: "info" },
+  const widgetList: {
+    key: "cpu" | "memory" | "disk" | "network" | "gpu" | "cores" | "top" | "system";
+    labelKey: string;
+    descKey: string;
+    icon: string;
+  }[] = [
+    { key: "cpu", labelKey: "widget.cpu", descKey: "widget.cpu_desc", icon: "cpu" },
+    { key: "memory", labelKey: "widget.memory", descKey: "widget.memory_desc", icon: "memory" },
+    { key: "disk", labelKey: "widget.disk", descKey: "widget.disk_desc", icon: "disk" },
+    { key: "network", labelKey: "widget.network", descKey: "widget.network_desc", icon: "network" },
+    { key: "gpu", labelKey: "widget.gpu", descKey: "widget.gpu_desc", icon: "gpu" },
+    { key: "cores", labelKey: "widget.cores", descKey: "widget.cores_desc", icon: "performance" },
+    { key: "top", labelKey: "widget.top", descKey: "widget.top_desc", icon: "processes" },
+    { key: "system", labelKey: "widget.system", descKey: "widget.system_desc", icon: "info" },
   ];
 
   const intervals = [
-    { ms: 500, label: "0,5 с" },
-    { ms: 1000, label: "1 с" },
-    { ms: 2000, label: "2 с" },
-    { ms: 5000, label: "5 с" },
+    { ms: 500, key: "settings.sec_0_5" },
+    { ms: 1000, key: "settings.sec_1" },
+    { ms: 2000, key: "settings.sec_2" },
+    { ms: 5000, key: "settings.sec_5" },
   ];
 
   let elevating = $state(false);
@@ -38,87 +44,93 @@
 
   function reset() {
     resetSettings();
-    toast("ok", "Настройки сброшены к значениям по умолчанию.");
+    toast("ok", t("settings.reset_done"));
   }
 </script>
 
 <div class="page">
   <div class="page-head">
     <div>
-      <h1 class="page-title">Настройки</h1>
-      <div class="page-sub"><span>Оформление, обновление данных, виджеты и права доступа</span></div>
+      <h1 class="page-title">{t("settings.title")}</h1>
+      <div class="page-sub"><span>{t("settings.sub")}</span></div>
     </div>
     <div class="head-actions">
-      <button class="btn btn-sm btn-ghost" onclick={reset}><Icon name="restart" size={13} /> Сбросить настройки</button>
+      <button class="btn btn-sm btn-ghost" onclick={reset}><Icon name="restart" size={13} /> {t("settings.reset")}</button>
     </div>
   </div>
 
   <div class="grid grid-2" style="align-items: start">
     <!-- Appearance -->
     <section class="card card-pad">
-      <div class="card-title" style="margin-bottom: 12px"><span class="icon-dot" style="background: var(--accent)"></span>Оформление</div>
+      <div class="card-title" style="margin-bottom: 12px"><span class="icon-dot" style="background: var(--accent)"></span>{t("settings.appearance")}</div>
 
-      <div class="set-label">Тема</div>
+      <div class="set-label">{t("settings.language_label")}</div>
+      <div class="seg" role="group" aria-label={t("settings.language_label")}>
+        <button class:active={settings.language === "ru"} onclick={() => (settings.language = "ru")}>{t("settings.lang_ru")}</button>
+        <button class:active={settings.language === "en"} onclick={() => (settings.language = "en")}>{t("settings.lang_en")}</button>
+      </div>
+
+      <div class="set-label" style="margin-top: 14px">{t("settings.theme")}</div>
       <div class="theme-grid">
         <button class="theme-card dark" class:active={settings.theme === "dark"} onclick={() => (settings.theme = "dark")}>
           <div class="theme-preview tp-dark">
             <span class="tp-side"></span>
             <span class="tp-main"><i></i><i></i><i></i></span>
           </div>
-          <span class="row" style="gap: 6px"><Icon name="check" size={14} /> Тёмная</span>
+          <span class="row" style="gap: 6px"><Icon name="check" size={14} /> {t("settings.theme.dark")}</span>
         </button>
         <button class="theme-card light" class:active={settings.theme === "light"} onclick={() => (settings.theme = "light")}>
           <div class="theme-preview tp-light">
             <span class="tp-side"></span>
             <span class="tp-main"><i></i><i></i><i></i></span>
           </div>
-          <span class="row" style="gap: 6px"><Icon name="check" size={14} /> Светлая</span>
+          <span class="row" style="gap: 6px"><Icon name="check" size={14} /> {t("settings.theme.light")}</span>
         </button>
       </div>
 
-      <div class="set-label" style="margin-top: 14px">Плотность интерфейса</div>
+      <div class="set-label" style="margin-top: 14px">{t("settings.density")}</div>
       <div class="seg">
-        <button class:active={settings.density === "comfortable"} onclick={() => (settings.density = "comfortable")}>Комфортная</button>
-        <button class:active={settings.density === "compact"} onclick={() => (settings.density = "compact")}>Компактная</button>
+        <button class:active={settings.density === "comfortable"} onclick={() => (settings.density = "comfortable")}>{t("settings.density.comfortable")}</button>
+        <button class:active={settings.density === "compact"} onclick={() => (settings.density = "compact")}>{t("settings.density.compact")}</button>
       </div>
-      <div class="faint hint">Компактный режим уменьшает высоту строк таблиц и отступы — на экран помещается больше процессов.</div>
+      <div class="faint hint">{t("settings.density_hint")}</div>
 
-      <div class="set-label" style="margin-top: 14px">Частота обновления</div>
+      <div class="set-label" style="margin-top: 14px">{t("settings.interval")}</div>
       <div class="seg">
         {#each intervals as it (it.ms)}
-          <button class:active={settings.intervalMs === it.ms} onclick={() => (settings.intervalMs = it.ms)}>{it.label}</button>
+          <button class:active={settings.intervalMs === it.ms} onclick={() => (settings.intervalMs = it.ms)}>{t(it.key)}</button>
         {/each}
       </div>
-      <div class="faint hint">Как часто TaskPilot опрашивает процессы, счётчики ЦП/памяти/дисков и GPU. Опрос 1 раз в секунду практически не нагружает систему.</div>
+      <div class="faint hint">{t("settings.interval_hint")}</div>
 
       <div class="switch-row" style="margin-top: 14px">
         <div>
-          <div style="font-weight: 550; color: var(--text)">Подтверждать завершение процессов</div>
-          <div class="faint" style="font-size: 12px">Показывать диалог перед завершением задачи или дерева процессов</div>
+          <div style="font-weight: 550; color: var(--text)">{t("settings.confirm_kill")}</div>
+          <div class="faint" style="font-size: 12px">{t("settings.confirm_kill_desc")}</div>
         </div>
-        <Toggle bind:checked={settings.confirmKill} label="Подтверждать завершение процессов" />
+        <Toggle bind:checked={settings.confirmKill} label={t("settings.confirm_kill")} />
       </div>
     </section>
 
     <!-- Widgets -->
     <section class="card card-pad">
       <div class="row" style="margin-bottom: 4px">
-        <div class="card-title"><span class="icon-dot" style="background: var(--c-cpu)"></span>Виджеты обзора</div>
+        <div class="card-title"><span class="icon-dot" style="background: var(--c-cpu)"></span>{t("settings.widgets")}</div>
         <span class="spacer"></span>
-        <span class="faint" style="font-size: 12px">включено {widgetList.filter((w) => settings.widgets[w.key]).length} из {widgetList.length}</span>
+        <span class="faint" style="font-size: 12px">{t("settings.widgets_count", { x: widgetList.filter((w) => settings.widgets[w.key]).length, n: widgetList.length })}</span>
       </div>
-      <div class="faint hint" style="margin-bottom: 8px">Выберите, какие карточки показывать на вкладке «Обзор». Настройки сохраняются автоматически.</div>
+      <div class="faint hint" style="margin-bottom: 8px">{t("settings.widgets_hint")}</div>
       <div class="widget-list">
         {#each widgetList as w (w.key)}
           <div class="switch-row">
             <div class="row" style="gap: 10px; min-width: 0">
               <span class="w-ic"><Icon name={w.icon} size={15} /></span>
               <div style="min-width: 0">
-                <div style="font-weight: 550; color: var(--text)">{w.label}</div>
-                <div class="faint ellipsis" style="font-size: 12px">{w.desc}</div>
+                <div style="font-weight: 550; color: var(--text)">{t(w.labelKey)}</div>
+                <div class="faint ellipsis" style="font-size: 12px">{t(w.descKey)}</div>
               </div>
             </div>
-            <Toggle bind:checked={settings.widgets[w.key]} label={`Виджет: ${w.label}`} />
+            <Toggle bind:checked={settings.widgets[w.key]} label={t("settings.widget_aria", { name: t(w.labelKey) })} />
           </div>
         {/each}
       </div>
@@ -126,35 +138,35 @@
 
     <!-- Admin -->
     <section class="card card-pad">
-      <div class="card-title" style="margin-bottom: 10px"><span class="icon-dot" style="background: var(--c-warn)"></span>Права доступа</div>
+      <div class="card-title" style="margin-bottom: 10px"><span class="icon-dot" style="background: var(--c-warn)"></span>{t("settings.admin")}</div>
       {#if sys.snapshot?.elevated}
         <div class="row" style="gap: 10px">
-          <span class="chip chip-ok"><Icon name="shield" size={12} /> Права администратора</span>
-          <span class="muted" style="font-size: 12.5px">Доступны все действия: службы, записи HKLM, завершение системных процессов.</span>
+          <span class="chip chip-ok"><Icon name="shield" size={12} /> {t("settings.admin_ok")}</span>
+          <span class="muted" style="font-size: 12.5px">{t("settings.admin_ok_desc")}</span>
         </div>
       {:else}
         <div class="row" style="gap: 10px; flex-wrap: wrap">
-          <span class="chip"><Icon name="shield" size={12} /> Ограниченные права</span>
+          <span class="chip"><Icon name="shield" size={12} /> {t("settings.admin_limited")}</span>
           <span class="muted" style="font-size: 12.5px">
-            Просмотр работает полностью, но запуск/остановка служб, изменение автозагрузки HKLM и завершение защищённых процессов потребуют повышения прав.
+            {t("settings.admin_limited_desc")}
           </span>
         </div>
         <button class="btn btn-primary" style="margin-top: 12px" onclick={elevate} disabled={elevating}>
           {#if elevating}<span class="spinner" style="width: 13px; height: 13px"></span>{/if}
-          <Icon name="shield" size={14} /> Перезапустить от имени администратора
+          <Icon name="shield" size={14} /> {t("settings.elevate")}
         </button>
-        <div class="faint hint">Windows покажет запрос UAC. Текущее окно закроется, откроется новое с повышенными правами.</div>
+        <div class="faint hint">{t("settings.elevate_hint")}</div>
       {/if}
     </section>
 
     <!-- About -->
     <section class="card card-pad">
-      <div class="card-title" style="margin-bottom: 10px"><span class="icon-dot" style="background: var(--c-mem)"></span>О программе</div>
+      <div class="card-title" style="margin-bottom: 10px"><span class="icon-dot" style="background: var(--c-mem)"></span>{t("settings.about")}</div>
       <div class="row" style="gap: 12px; margin-bottom: 12px">
         <div class="about-logo"><Icon name="bolt" size={22} stroke={2} /></div>
         <div>
           <div style="font-family: var(--font-display); font-weight: 700; font-size: 17px">TaskPilot</div>
-          <div class="faint" style="font-size: 12px">Версия 0.1.0 · замена диспетчера задач Windows</div>
+          <div class="faint" style="font-size: 12px">{t("settings.version")}</div>
         </div>
       </div>
       <div class="row row-wrap" style="gap: 6px; margin-bottom: 12px">
@@ -165,14 +177,14 @@
         <span class="chip">WebView2</span>
       </div>
       <div class="src-list">
-        <div class="src-row"><span class="faint">Процессы</span><span>NtQuerySystemInformation + Win32 API</span></div>
-        <div class="src-row"><span class="faint">ЦП и ядра</span><span>SystemProcessorPerformanceInformation</span></div>
-        <div class="src-row"><span class="faint">Память</span><span>GlobalMemoryStatusEx + GetPerformanceInfo</span></div>
-        <div class="src-row"><span class="faint">Диски и GPU</span><span>PDH-счётчики Windows (PdhAddEnglishCounter)</span></div>
-        <div class="src-row"><span class="faint">Видеоадаптеры</span><span>DXGI EnumAdapters1</span></div>
-        <div class="src-row"><span class="faint">Сеть</span><span>GetIfTable2 (IP Helper API), GetExtendedTcpTable</span></div>
-        <div class="src-row"><span class="faint">Службы</span><span>SCM API (OpenSCManager / EnumServicesStatusEx)</span></div>
-        <div class="src-row"><span class="faint">Пользователи</span><span>WTS API (WTSEnumerateSessions)</span></div>
+        <div class="src-row"><span class="faint">{t("settings.src.processes")}</span><span>NtQuerySystemInformation + Win32 API</span></div>
+        <div class="src-row"><span class="faint">{t("settings.src.cores")}</span><span>SystemProcessorPerformanceInformation</span></div>
+        <div class="src-row"><span class="faint">{t("settings.src.mem")}</span><span>GlobalMemoryStatusEx + GetPerformanceInfo</span></div>
+        <div class="src-row"><span class="faint">{t("settings.src.disks_gpu")}</span><span>{t("settings.src.pdh")}</span></div>
+        <div class="src-row"><span class="faint">{t("settings.src.adapters")}</span><span>DXGI EnumAdapters1</span></div>
+        <div class="src-row"><span class="faint">{t("settings.src.network")}</span><span>GetIfTable2 (IP Helper API), GetExtendedTcpTable</span></div>
+        <div class="src-row"><span class="faint">{t("settings.src.services")}</span><span>SCM API (OpenSCManager / EnumServicesStatusEx)</span></div>
+        <div class="src-row"><span class="faint">{t("settings.src.users")}</span><span>WTS API (WTSEnumerateSessions)</span></div>
       </div>
     </section>
   </div>

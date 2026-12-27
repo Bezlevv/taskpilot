@@ -19,6 +19,7 @@ use windows_sys::Win32::System::Services::{
     SERVICE_STOPPED, SERVICE_WIN32,
 };
 
+use super::i18n::tr;
 use super::types::ServiceInfo;
 use super::util::{read_pwstr, to_wide};
 
@@ -107,9 +108,9 @@ pub fn list_services() -> Result<Vec<ServiceInfo>, String> {
             SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE,
         );
         if scm == 0 {
-            return Err(format!(
-                "Не удалось открыть диспетчер служб (код Windows {}).",
-                GetLastError()
+            return Err(tr(
+                &format!("Не удалось открыть диспетчер служб (код Windows {}).", GetLastError()),
+                &format!("Failed to open the service manager (Windows error code {}).", GetLastError()),
             ));
         }
         let mut buf: Vec<u64> = vec![0; 256 * 1024 / 8];
@@ -150,7 +151,10 @@ pub fn list_services() -> Result<Vec<ServiceInfo>, String> {
                 }
                 if services.is_empty() {
                     CloseServiceHandle(scm);
-                    return Err(format!("Ошибка перечисления служб (код Windows {}).", err));
+                    return Err(tr(
+                        &format!("Ошибка перечисления служб (код Windows {}).", err),
+                        &format!("Failed to enumerate services (Windows error code {}).", err),
+                    ));
                 }
                 break;
             }
@@ -212,10 +216,17 @@ unsafe fn wait_for_state(svc: SC_HANDLE, want_running: bool, timeout_secs: u64) 
             return Ok(());
         }
         if start.elapsed() > limit {
-            return Err(format!(
-                "Служба не перешла в состояние «{}» за {} с.",
-                if want_running { "Работает" } else { "Остановлена" },
-                timeout_secs
+            return Err(tr(
+                &format!(
+                    "Служба не перешла в состояние «{}» за {} с.",
+                    if want_running { "Работает" } else { "Остановлена" },
+                    timeout_secs
+                ),
+                &format!(
+                    "The service did not reach the \"{}\" state within {} s.",
+                    if want_running { "Running" } else { "Stopped" },
+                    timeout_secs
+                ),
             ));
         }
         sleep(Duration::from_millis(150));
@@ -224,15 +235,30 @@ unsafe fn wait_for_state(svc: SC_HANDLE, want_running: bool, timeout_secs: u64) 
 
 fn map_service_err(e: u32, name: &str) -> String {
     match e {
-        5 => format!(
-            "Отказано в доступе к службе «{}». Запустите TaskPilot от имени администратора.",
-            name
+        5 => tr(
+            &format!(
+                "Отказано в доступе к службе «{}». Запустите TaskPilot от имени администратора.",
+                name
+            ),
+            &format!(
+                "Access denied for service \"{}\". Run TaskPilot as administrator.",
+                name
+            ),
         ),
-        1060 => format!("Служба «{}» не найдена.", name),
-        1058 => "Служба отключена — сначала смените тип запуска на «Вручную» или «Авто».".to_string(),
-        1056 => "Служба уже запущена.".to_string(),
-        1062 => "Служба уже остановлена.".to_string(),
-        _ => format!("Ошибка операции со службой (код Windows {}).", e),
+        1060 => tr(
+            &format!("Служба «{}» не найдена.", name),
+            &format!("Service \"{}\" was not found.", name),
+        ),
+        1058 => tr(
+            "Служба отключена — сначала смените тип запуска на «Вручную» или «Авто».",
+            "The service is disabled — change its startup type to Manual or Automatic first.",
+        ),
+        1056 => tr("Служба уже запущена.", "The service is already running."),
+        1062 => tr("Служба уже остановлена.", "The service is already stopped."),
+        _ => tr(
+            &format!("Ошибка операции со службой (код Windows {}).", e),
+            &format!("Service operation failed (Windows error code {}).", e),
+        ),
     }
 }
 
@@ -263,9 +289,9 @@ pub fn service_action(name: &str, action: &str, start_type: Option<u32>) -> Resu
     unsafe {
         let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
         if scm == 0 {
-            return Err(format!(
-                "Не удалось открыть диспетчер служб (код Windows {}).",
-                GetLastError()
+            return Err(tr(
+                &format!("Не удалось открыть диспетчер служб (код Windows {}).", GetLastError()),
+                &format!("Failed to open the service manager (Windows error code {}).", GetLastError()),
             ));
         }
         let access = match action {
@@ -275,7 +301,7 @@ pub fn service_action(name: &str, action: &str, start_type: Option<u32>) -> Resu
             "set_start_type" => SERVICE_CHANGE_CONFIG,
             _ => {
                 CloseServiceHandle(scm);
-                return Err("Неизвестное действие со службой.".into());
+                return Err(tr("Неизвестное действие со службой.", "Unknown service action."));
             }
         };
         let svc = OpenServiceW(scm, wname.as_ptr(), access);
@@ -285,15 +311,15 @@ pub fn service_action(name: &str, action: &str, start_type: Option<u32>) -> Resu
             return Err(map_service_err(err, name));
         }
         let result = match action {
-            "start" => start_service(svc, name).map(|_| "Служба запущена.".to_string()),
-            "stop" => stop_service(svc, name).map(|_| "Служба остановлена.".to_string()),
+            "start" => start_service(svc, name).map(|_| tr("Служба запущена.", "The service has been started.")),
+            "stop" => stop_service(svc, name).map(|_| tr("Служба остановлена.", "The service has been stopped.")),
             "restart" => stop_service(svc, name)
                 .and_then(|_| start_service(svc, name))
-                .map(|_| "Служба перезапущена.".to_string()),
+                .map(|_| tr("Служба перезапущена.", "The service has been restarted.")),
             "set_start_type" => {
                 let st = start_type.unwrap_or(0);
                 if !(2..=4).contains(&st) {
-                    Err("Недопустимый тип запуска.".to_string())
+                    Err(tr("Недопустимый тип запуска.", "Invalid startup type."))
                 } else if ChangeServiceConfigW(
                     svc,
                     SERVICE_NO_CHANGE,
@@ -308,7 +334,7 @@ pub fn service_action(name: &str, action: &str, start_type: Option<u32>) -> Resu
                     std::ptr::null(),
                 ) != 0
                 {
-                    Ok("Тип запуска изменён.".to_string())
+                    Ok(tr("Тип запуска изменён.", "Startup type has been changed."))
                 } else {
                     Err(map_service_err(GetLastError(), name))
                 }

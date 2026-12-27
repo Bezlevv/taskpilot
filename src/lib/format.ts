@@ -1,20 +1,40 @@
-const nf1 = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
-const nf0 = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
+import { settings } from "./settings.svelte";
+import { t } from "./i18n.svelte";
 
-const UNITS = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+const cache: Record<string, { nf1: Intl.NumberFormat; nf0: Intl.NumberFormat }> = {};
+
+function fmts() {
+  const loc = locale();
+  if (!cache[loc]) {
+    cache[loc] = {
+      nf1: new Intl.NumberFormat(loc, { maximumFractionDigits: 1 }),
+      nf0: new Intl.NumberFormat(loc, { maximumFractionDigits: 0 }),
+    };
+  }
+  return cache[loc];
+}
+
+export function locale(): string {
+  return settings.language === "en" ? "en-US" : "ru-RU";
+}
+
+const UNITS_RU = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+const UNITS_EN = ["B", "KB", "MB", "GB", "TB"];
 
 export function bytesParts(v: number, digits = 1): { value: string; unit: string } {
-  if (!isFinite(v) || v <= 0) return { value: "0", unit: "Б" };
+  const units = settings.language === "en" ? UNITS_EN : UNITS_RU;
+  const f = fmts();
+  if (!isFinite(v) || v <= 0) return { value: "0", unit: units[0] };
   let i = 0;
   let x = v;
-  while (x >= 1024 && i < UNITS.length - 1) {
+  while (x >= 1024 && i < units.length - 1) {
     x /= 1024;
     i++;
   }
   if (x >= 100 || i === 0) {
-    return { value: nf0.format(x), unit: UNITS[i] };
+    return { value: f.nf0.format(x), unit: units[i] };
   }
-  return { value: (digits === 0 ? nf0 : nf1).format(x), unit: UNITS[i] };
+  return { value: (digits === 0 ? f.nf0 : f.nf1).format(x), unit: units[i] };
 }
 
 export function bytes(v: number, digits = 1): string {
@@ -23,16 +43,17 @@ export function bytes(v: number, digits = 1): string {
 }
 
 export function rate(v: number): string {
-  return `${bytes(v)}/с`;
+  return `${bytes(v)}/${t("speed.unit_per_sec")}`;
 }
 
 export function pct(v: number, digits = 1): string {
   if (!isFinite(v) || v < 0) return "—";
-  return `${(digits === 0 ? nf0 : nf1).format(v)}%`;
+  const f = fmts();
+  return `${(digits === 0 ? f.nf0 : f.nf1).format(v)}%`;
 }
 
 export function int(v: number): string {
-  return nf0.format(v);
+  return fmts().nf0.format(v);
 }
 
 export function uptime(secs: number): string {
@@ -42,7 +63,7 @@ export function uptime(secs: number): string {
   const m = Math.floor((secs % 3600) / 60);
   const s = Math.floor(secs % 60);
   const hms = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  return d > 0 ? `${d} д ${hms}` : hms;
+  return d > 0 ? `${d} ${t("common.days")} ${hms}` : hms;
 }
 
 export function cpuTime(ms: number): string {
@@ -57,7 +78,7 @@ export function cpuTime(ms: number): string {
 export function dateTime(ms: number): string {
   if (!ms) return "—";
   try {
-    return new Date(ms).toLocaleString("ru-RU");
+    return new Date(ms).toLocaleString(locale());
   } catch {
     return "—";
   }
@@ -68,66 +89,27 @@ export function dateFromYmd(ymd: string): string {
   return `${ymd.slice(6, 8)}.${ymd.slice(4, 6)}.${ymd.slice(0, 4)}`;
 }
 
-export const PRIORITY_LABELS: Record<string, string> = {
-  idle: "Низкий (простой)",
-  below_normal: "Ниже среднего",
-  normal: "Обычный",
-  above_normal: "Выше среднего",
-  high: "Высокий",
-  realtime: "Реального времени",
-};
+export const PRIORITY_KEYS = ["idle", "below_normal", "normal", "above_normal", "high", "realtime"] as const;
 
-export const SERVICE_STATE_LABELS: Record<string, string> = {
-  running: "Работает",
-  stopped: "Остановлена",
-  start_pending: "Запускается…",
-  stop_pending: "Останавливается…",
-  continue_pending: "Возобновляется…",
-  pause_pending: "Приостанавливается…",
-  paused: "Приостановлена",
-  unknown: "Неизвестно",
-};
+export function priorityLabel(key: string): string {
+  return t(`priority.${key}`);
+}
 
-export const START_TYPE_LABELS: Record<string, string> = {
-  auto: "Авто",
-  auto_delayed: "Авто (отложенный)",
-  manual: "Вручную",
-  disabled: "Отключена",
-  boot: "Загрузка",
-  system: "Система",
-  unknown: "—",
-};
+export function serviceStateLabel(key: string): string {
+  return t(`service.state.${key}`);
+}
 
-export const TCP_STATE_LABELS: Record<string, string> = {
-  listen: "Слушает",
-  established: "Установлено",
-  syn_sent: "SYN_SENT",
-  syn_rcvd: "SYN_RCVD",
-  fin_wait1: "FIN_WAIT1",
-  fin_wait2: "FIN_WAIT2",
-  close_wait: "CLOSE_WAIT",
-  closing: "CLOSING",
-  last_ack: "LAST_ACK",
-  time_wait: "TIME_WAIT",
-  closed: "Закрыто",
-  delete_tcb: "Удаляется",
-  unknown: "—",
-};
+export function startTypeLabel(key: string): string {
+  return t(`service.start.${key}`);
+}
 
-export const USER_STATE_LABELS: Record<string, string> = {
-  active: "Активен",
-  connected: "Подключён",
-  connect_query: "Запрос подключения",
-  shadow: "Теневой сеанс",
-  disconnected: "Отключён",
-  idle: "Простой",
-  listen: "Ожидание",
-  reset: "Сброс",
-  shadow_unknown: "—",
-  down: "Недоступен",
-  init: "Инициализация",
-  unknown: "Неизвестно",
-};
+export function tcpStateLabel(key: string): string {
+  return t(`tcp.state.${key}`);
+}
+
+export function userStateLabel(key: string): string {
+  return t(`user.state.${key}`);
+}
 
 export function heatStyle(pct: number, rgb: string, scale = 0.34): string {
   const k = Math.max(0, Math.min(1, pct / 100));
