@@ -4,6 +4,9 @@
   "description": "Capability for the main window and the taskbar widget",
   "windows": ["main", "taskbar-widget"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "updater:default",
+    "process:default",
+    "log:default"
   ]
 }

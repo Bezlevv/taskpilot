@@ -248,7 +248,11 @@ fn sample_disks(pdh: &PdhSet) -> Vec<DiskStats> {
             name: name.clone(),
             active_pct: active as f32,
             read_bps: read_map.get(name.as_str()).copied().unwrap_or(0.0).max(0.0),
-            write_bps: write_map.get(name.as_str()).copied().unwrap_or(0.0).max(0.0),
+            write_bps: write_map
+                .get(name.as_str())
+                .copied()
+                .unwrap_or(0.0)
+                .max(0.0),
         });
     }
     // "_Total" first.
@@ -343,7 +347,9 @@ fn sample_gpus(
     for (name, value) in &util {
         if let Some(p) = parse_engine_instance(name) {
             *by_pid.entry(p.pid).or_insert(0.0) += *value;
-            *engine_sum.entry((p.luid.clone(), p.engine.clone())).or_insert(0.0) += *value;
+            *engine_sum
+                .entry((p.luid.clone(), p.engine.clone()))
+                .or_insert(0.0) += *value;
         }
     }
     let mut adapter_util: HashMap<String, f64> = HashMap::new();
@@ -385,7 +391,11 @@ fn sample_gpus(
         for luid in luids {
             gpus.push(GpuStats {
                 name: super::i18n::tr("Графический адаптер", "Graphics adapter"),
-                utilization_pct: adapter_util.get(&luid).copied().unwrap_or(0.0).clamp(0.0, 100.0) as f32,
+                utilization_pct: adapter_util
+                    .get(&luid)
+                    .copied()
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 100.0) as f32,
                 dedicated_used: mem_dedicated.get(&luid).copied().unwrap_or(0),
                 dedicated_total: 0,
                 shared_used: mem_shared.get(&luid).copied().unwrap_or(0),
@@ -423,14 +433,15 @@ fn enumerate_adapters() -> Vec<DxgiAdapterInfo> {
                     let flags: u32 = desc.Flags;
                     if flags & 2 == 0 {
                         let desc_arr = &desc.Description;
-                        let end = desc_arr.iter().position(|&c| c == 0).unwrap_or(desc_arr.len());
+                        let end = desc_arr
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(desc_arr.len());
                         let name = String::from_utf16_lossy(&desc_arr[..end]);
                         let luid = desc.AdapterLuid;
-                        let luid_str = format!(
-                            "luid_0x{:08x}_0x{:08x}",
-                            luid.HighPart as u32, luid.LowPart
-                        )
-                        .to_lowercase();
+                        let luid_str =
+                            format!("luid_0x{:08x}_0x{:08x}", luid.HighPart as u32, luid.LowPart)
+                                .to_lowercase();
                         out.push(DxgiAdapterInfo {
                             name,
                             luid: luid_str,

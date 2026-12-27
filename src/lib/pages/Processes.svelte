@@ -3,7 +3,7 @@
   import { settings } from "$lib/settings.svelte";
   import { api, errText } from "$lib/api";
   import type { ProcessInfo } from "$lib/types";
-  import { bytes, dateTime, heatStyle, locale, pct } from "$lib/format";
+  import { bytes, dateTime, heatStyle, locale, pct, rate } from "$lib/format";
   import { t } from "$lib/i18n.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -12,7 +12,7 @@
   import Modal from "$lib/components/Modal.svelte";
   import ProcessDrawer from "$lib/components/ProcessDrawer.svelte";
 
-  type SortKey = "name" | "cpuPct" | "memory" | "gpuPct" | "user" | "priority" | "startTimeMs" | "pid";
+  type SortKey = "name" | "cpuPct" | "memory" | "diskBps" | "gpuPct" | "user" | "priority" | "startTimeMs" | "pid";
 
   let query = $state("");
   let sortKey = $state<SortKey>("cpuPct");
@@ -260,6 +260,10 @@
               {t("common.memory")}
               {#if sortKey === "memory"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
             </th>
+            <th class="sortable num" style="width: 98px" onclick={() => setSort("diskBps")}>
+              {t("processes.col.disk")}
+              {#if sortKey === "diskBps"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
+            </th>
             <th class="sortable num" style="width: 76px" onclick={() => setSort("gpuPct")}>
               GPU
               {#if sortKey === "gpuPct"}<span class="sort-arrow"><Icon name={sortDir === -1 ? "chevron-down" : "chevron-up"} size={12} /></span>{/if}
@@ -306,6 +310,9 @@
               <td class="num" style={heatStyle((p.memory / totalMem) * 100 * 2.2, "34,211,238", 0.42)}>
                 <span class="cell-val">{bytes(p.memory)}</span>
               </td>
+              <td class="num" class:ok-text={p.diskBps >= 1024}>
+                {p.diskBps >= 1024 ? rate(p.diskBps) : "—"}
+              </td>
               <td class="num" class:ok-text={p.gpuPct >= 0.05}>
                 {p.gpuPct >= 0.05 ? `${p.gpuPct.toFixed(0)}%` : "—"}
               </td>
@@ -322,7 +329,7 @@
             </tr>
           {:else}
             <tr>
-              <td colspan="6">
+              <td colspan="7">
                 <div class="empty">
                   <Icon name="search" size={22} />
                   <div class="empty-title">{t("processes.empty_title")}</div>

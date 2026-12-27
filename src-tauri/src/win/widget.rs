@@ -1,9 +1,10 @@
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+    GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
 
+use super::error::{AppError, AppResult};
 use super::i18n::tr;
 
 pub const WIDGET_LABEL: &str = "taskbar-widget";
@@ -76,7 +77,7 @@ pub fn layout(cfg: &WidgetCfg, width: u32) -> (i32, i32, u32, u32) {
     (x, y, width, h)
 }
 
-pub fn apply(app: &AppHandle, cfg: &WidgetCfg, width: u32) -> Result<(), String> {
+pub fn apply(app: &AppHandle, cfg: &WidgetCfg, width: u32) -> AppResult<()> {
     if !cfg.enabled {
         if let Some(w) = app.get_webview_window(WIDGET_LABEL) {
             let _ = w.close();
@@ -104,30 +105,26 @@ pub fn apply(app: &AppHandle, cfg: &WidgetCfg, width: u32) -> Result<(), String>
         return Ok(());
     }
 
-    let win = WebviewWindowBuilder::new(
-        app,
-        WIDGET_LABEL,
-        WebviewUrl::App("?view=taskbar".into()),
-    )
-    .title("TaskPilot Widget")
-    .decorations(false)
-    .transparent(true)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .resizable(false)
-    .maximizable(false)
-    .minimizable(false)
-    .focused(false)
-    .shadow(false)
-    .visible(false)
-    .inner_size(w as f64, h as f64)
-    .build()
-    .map_err(|e| {
-        tr(
-            &format!("Не удалось создать окно виджета: {}", e),
-            &format!("Failed to create the widget window: {}", e),
-        )
-    })?;
+    let win = WebviewWindowBuilder::new(app, WIDGET_LABEL, WebviewUrl::App("?view=taskbar".into()))
+        .title("TaskPilot Widget")
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .focused(false)
+        .shadow(false)
+        .visible(false)
+        .inner_size(w as f64, h as f64)
+        .build()
+        .map_err(|e| {
+            AppError::internal(tr(
+                &format!("Не удалось создать окно виджета: {}", e),
+                &format!("Failed to create the widget window: {}", e),
+            ))
+        })?;
     let _ = win.set_size(PhysicalSize::new(w, h));
     let _ = win.set_position(PhysicalPosition::new(x, y));
     let _ = win.set_ignore_cursor_events(true);

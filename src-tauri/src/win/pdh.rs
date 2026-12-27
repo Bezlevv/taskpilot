@@ -70,7 +70,7 @@ impl PdhCounter {
                 return Some(Vec::new());
             }
             // Align buffer for PDH_FMT_COUNTERVALUE_ITEM_W (contains f64).
-            let words = (size as usize + 7) / 8 + 1;
+            let words = (size as usize).div_ceil(8) + 1;
             let mut buf: Vec<u64> = vec![0; words];
             let mut size2 = size;
             let mut count2 = count;

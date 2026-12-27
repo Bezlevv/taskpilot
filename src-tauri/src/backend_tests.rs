@@ -37,29 +37,48 @@ fn processes_sampled_with_cpu_delta() {
     let gpu = HashMap::new();
     let first = s.sample(&gpu);
     assert!(first.len() > 30);
-    assert!(first
-        .iter()
-        .any(|p| p.pid == 4 && (p.name == "System" || p.name == "Система")));
+    assert!(
+        first
+            .iter()
+            .any(|p| p.pid == 4 && (p.name == "System" || p.name == "Система"))
+    );
 
     // Burn CPU in this process to get a guaranteed non-zero delta.
     let t0 = Instant::now();
     let mut x: u64 = 1;
     while t0.elapsed() < Duration::from_millis(350) {
-        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        x = x
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
     }
     std::hint::black_box(x);
 
     let second = s.sample(&gpu);
     let me = std::process::id();
-    let mine = second.iter().find(|p| p.pid == me).expect("self process present");
-    assert!(mine.cpu_pct > 0.0, "expected non-zero cpu for self, got {}", mine.cpu_pct);
-    assert!(mine.memory > 1024 * 1024, "self memory too small: {}", mine.memory);
+    let mine = second
+        .iter()
+        .find(|p| p.pid == me)
+        .expect("self process present");
+    assert!(
+        mine.cpu_pct > 0.0,
+        "expected non-zero cpu for self, got {}",
+        mine.cpu_pct
+    );
+    assert!(
+        mine.memory > 1024 * 1024,
+        "self memory too small: {}",
+        mine.memory
+    );
     assert!(mine.threads >= 1);
     assert!(mine.start_time_ms > 1_500_000_000_000);
     assert!(mine.working_set >= mine.memory || mine.private_bytes > 0);
 
     let total: f32 = second.iter().map(|p| p.cpu_pct).sum();
-    assert!(total <= 150.0 * si.logical_cores as f32, "unreasonable total cpu {}", total);
+    assert!(
+        total <= 150.0 * si.logical_cores as f32,
+        "unreasonable total cpu {}",
+        total
+    );
 
     // Protected system processes must be rejected.
     assert!(crate::win::processes::kill_process(4, false).is_err());
@@ -71,7 +90,11 @@ fn processes_sampled_with_cpu_delta() {
     assert!(d.cmdline.is_some(), "cmdline for self");
     assert!(d.user.is_some(), "user for self");
     assert_eq!(d.elevated, Some(crate::win::system::is_elevated()));
-    assert!(d.arch == "x64" || d.arch == "ARM64" || d.arch == "x86", "arch={}", d.arch);
+    assert!(
+        d.arch == "x64" || d.arch == "ARM64" || d.arch == "x86",
+        "arch={}",
+        d.arch
+    );
     assert!(d.threads >= 1 && d.handles > 0);
     println!(
         "self: cpu={:.2}% mem={} arch={} prio={} user={:?} elevated={:?}",
@@ -87,7 +110,11 @@ fn perf_collector_two_samples() {
     assert_eq!(a.cpu.per_core.len(), cores);
     std::thread::sleep(Duration::from_millis(600));
     let b = pc.collect();
-    assert!((0.0..=100.0).contains(&b.cpu.total_pct), "total cpu {}", b.cpu.total_pct);
+    assert!(
+        (0.0..=100.0).contains(&b.cpu.total_pct),
+        "total cpu {}",
+        b.cpu.total_pct
+    );
     for c in &b.cpu.per_core {
         assert!((0.0..=100.0).contains(c));
     }
@@ -97,10 +124,15 @@ fn perf_collector_two_samples() {
     println!("gpus={:?} available={}", b.gpus, b.gpu_available);
     assert!(!b.disks.is_empty(), "expected PDH PhysicalDisk counters");
     assert_eq!(b.disks[0].name, "_Total");
-    assert!(!b.network.is_empty(), "expected at least one active network adapter");
+    assert!(
+        !b.network.is_empty(),
+        "expected at least one active network adapter"
+    );
     for a in &b.network {
         assert!(
-            !a.name.contains("Filter Driver") && !a.name.contains("QoS Packet Scheduler") && !a.name.contains("LightWeight Filter"),
+            !a.name.contains("Filter Driver")
+                && !a.name.contains("QoS Packet Scheduler")
+                && !a.name.contains("LightWeight Filter"),
             "filter driver leaked into adapters: {}",
             a.name
         );
@@ -118,14 +150,21 @@ fn perf_collector_two_samples() {
 fn services_enumerated() {
     let s = crate::win::services::list_services().expect("services enumerable");
     assert!(s.len() > 50, "services={}", s.len());
-    assert!(s.len() < 3000, "too many services (duplicate pages?): {}", s.len());
+    assert!(
+        s.len() < 3000,
+        "too many services (duplicate pages?): {}",
+        s.len()
+    );
     let unique: std::collections::HashSet<&str> = s.iter().map(|x| x.name.as_str()).collect();
     assert_eq!(unique.len(), s.len(), "duplicate service names present");
     assert!(s.iter().any(|x| x.state == "running"));
-    assert!(s
-        .iter()
-        .any(|x| matches!(x.start_type.as_str(), "auto" | "auto_delayed" | "manual" | "disabled")));
-    assert!(crate::win::services::service_action("__nonexistent_service__", "start", None).is_err());
+    assert!(s.iter().any(|x| matches!(
+        x.start_type.as_str(),
+        "auto" | "auto_delayed" | "manual" | "disabled"
+    )));
+    assert!(
+        crate::win::services::service_action("__nonexistent_service__", "start", None).is_err()
+    );
     assert!(crate::win::services::service_action("Spooler", "bogus_action", None).is_err());
     let sample = s.iter().find(|x| x.name.eq_ignore_ascii_case("Spooler"));
     println!("services={} spooler={:?}", s.len(), sample);
@@ -144,7 +183,9 @@ fn startup_enumerated() {
         assert!(!it.name.is_empty());
     }
     assert!(crate::win::startup::set_startup_enabled("BAD", "Run", "x", false, true).is_err());
-    assert!(crate::win::startup::set_startup_enabled("HKCU", "BadLocation", "x", false, true).is_err());
+    assert!(
+        crate::win::startup::set_startup_enabled("HKCU", "BadLocation", "x", false, true).is_err()
+    );
 }
 
 #[test]
@@ -164,8 +205,11 @@ fn connections_and_users() {
     }
     let u = crate::win::users::list_users();
     println!("users: {:?}", u);
-    assert!(!u.is_empty(), "expected current user session");
-    assert!(u.iter().any(|s| !s.user.is_empty() && s.process_count > 0));
+    // Headless CI runners may have no interactive user session (session 0 only).
+    if std::env::var("CI").is_err() {
+        assert!(!u.is_empty(), "expected current user session");
+        assert!(u.iter().any(|s| !s.user.is_empty() && s.process_count > 0));
+    }
 }
 
 #[test]
@@ -182,19 +226,43 @@ fn icons_extract() {
 fn i18n_switches_backend_messages() {
     crate::win::i18n::set_lang("en");
     assert!(crate::win::util::access_denied_hint().contains("Access denied"));
-    let en_svc = crate::win::services::service_action("__nonexistent_service__", "start", None).unwrap_err();
-    assert!(en_svc.contains("Access denied") || en_svc.to_lowercase().contains("service"), "en={}", en_svc);
+    let en_svc =
+        crate::win::services::service_action("__nonexistent_service__", "start", None).unwrap_err();
+    assert!(
+        en_svc.message.contains("Access denied")
+            || en_svc.message.to_lowercase().contains("service"),
+        "en={}",
+        en_svc.message
+    );
     crate::win::i18n::set_lang("ru");
     assert!(crate::win::util::access_denied_hint().contains("Отказано в доступе"));
+}
+
+#[test]
+fn typed_error_codes() {
+    let e = crate::win::processes::kill_process(4, false).unwrap_err();
+    assert_eq!(e.code, crate::win::error::INVALID_INPUT);
+    assert!(!e.message.is_empty());
+    let e2 = crate::win::processes::process_details(0xFFFF_FF00, &HashMap::new()).unwrap_err();
+    assert_eq!(e2.code, crate::win::error::NOT_FOUND);
+    let e3 = crate::win::processes::set_priority(4, "bogus").unwrap_err();
+    assert_eq!(e3.code, crate::win::error::INVALID_INPUT);
 }
 
 #[test]
 fn apps_listed_and_leftovers_safe() {
     let apps = list_apps();
     println!("installed apps: {}", apps.len());
-    assert!(apps.len() > 5, "expected installed apps, got {}", apps.len());
+    assert!(
+        apps.len() > 5,
+        "expected installed apps, got {}",
+        apps.len()
+    );
     for a in apps.iter().take(6) {
-        println!("  {} | {} | {} | {}", a.name, a.version, a.location_hint, a.size_bytes);
+        println!(
+            "  {} | {} | {} | {}",
+            a.name, a.version, a.location_hint, a.size_bytes
+        );
     }
     for a in &apps {
         assert!(!a.name.is_empty());
@@ -218,11 +286,31 @@ fn apps_listed_and_leftovers_safe() {
 
     // Dangerous cleanup targets must be rejected.
     let reject = |l: Leftover| cleanup_leftovers(vec![l]).failed.len() == 1;
-    assert!(reject(Leftover { kind: "dir".into(), path: r"C:\Windows".into(), ..Default::default() }));
-    assert!(reject(Leftover { kind: "dir".into(), path: r"C:\Windows\System32".into(), ..Default::default() }));
-    assert!(reject(Leftover { kind: "dir".into(), path: r"C:\".into(), ..Default::default() }));
-    assert!(reject(Leftover { kind: "dir".into(), path: "../relative".into(), ..Default::default() }));
-    assert!(reject(Leftover { kind: "dir".into(), path: r"C:\Program Files".into(), ..Default::default() }));
+    assert!(reject(Leftover {
+        kind: "dir".into(),
+        path: r"C:\Windows".into(),
+        ..Default::default()
+    }));
+    assert!(reject(Leftover {
+        kind: "dir".into(),
+        path: r"C:\Windows\System32".into(),
+        ..Default::default()
+    }));
+    assert!(reject(Leftover {
+        kind: "dir".into(),
+        path: r"C:\".into(),
+        ..Default::default()
+    }));
+    assert!(reject(Leftover {
+        kind: "dir".into(),
+        path: "../relative".into(),
+        ..Default::default()
+    }));
+    assert!(reject(Leftover {
+        kind: "dir".into(),
+        path: r"C:\Program Files".into(),
+        ..Default::default()
+    }));
     assert!(reject(Leftover {
         kind: "file".into(),
         path: r"C:\Windows\win.ini".into(),
@@ -256,7 +344,11 @@ fn apps_listed_and_leftovers_safe() {
         path: tmp.to_string_lossy().to_string(),
         ..Default::default()
     }]);
-    assert!(report.failed.is_empty(), "cleanup failed: {:?}", report.failed);
+    assert!(
+        report.failed.is_empty(),
+        "cleanup failed: {:?}",
+        report.failed
+    );
     assert_eq!(report.removed.len(), 1);
     assert!(report.freed_bytes >= 11);
     assert!(!tmp.exists());
@@ -273,6 +365,13 @@ fn apps_listed_and_leftovers_safe() {
         key_path: test_path.clone(),
         ..Default::default()
     }]);
-    assert!(rep.failed.is_empty(), "registry cleanup failed: {:?}", rep.failed);
-    assert!(base.open_subkey(&test_path).is_err(), "registry key still exists");
+    assert!(
+        rep.failed.is_empty(),
+        "registry cleanup failed: {:?}",
+        rep.failed
+    );
+    assert!(
+        base.open_subkey(&test_path).is_err(),
+        "registry key still exists"
+    );
 }

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct SystemInfo {
     pub hostname: String,
@@ -14,14 +16,16 @@ pub struct SystemInfo {
     pub page_size: u64,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct CpuStats {
     pub total_pct: f32,
     pub per_core: Vec<f32>,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryStats {
     pub total: u64,
@@ -38,7 +42,8 @@ pub struct MemoryStats {
     pub handle_count: u32,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct DiskStats {
     pub name: String,
@@ -47,7 +52,8 @@ pub struct DiskStats {
     pub write_bps: f64,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct NetAdapterStats {
     pub name: String,
@@ -56,7 +62,8 @@ pub struct NetAdapterStats {
     pub link_mbps: u64,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct GpuStats {
     pub name: String,
@@ -67,7 +74,8 @@ pub struct GpuStats {
     pub shared_used: u64,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessInfo {
     pub pid: u32,
@@ -78,6 +86,7 @@ pub struct ProcessInfo {
     pub memory: u64,
     pub working_set: u64,
     pub private_bytes: u64,
+    pub disk_bps: f64,
     pub user: Option<String>,
     pub threads: u32,
     pub handles: u32,
@@ -90,7 +99,8 @@ pub struct ProcessInfo {
     pub cpu_time_ms: u64,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub timestamp_ms: u64,
@@ -106,7 +116,8 @@ pub struct Snapshot {
     pub processes: Vec<ProcessInfo>,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessDetails {
     pub pid: u32,
@@ -135,7 +146,8 @@ pub struct ProcessDetails {
     pub gpu_pct: f32,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceInfo {
     pub name: String,
@@ -145,7 +157,8 @@ pub struct ServiceInfo {
     pub pid: u32,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct StartupItem {
     pub hive: String,
@@ -157,7 +170,8 @@ pub struct StartupItem {
     pub enabled: bool,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionInfo {
     pub protocol: String,
@@ -169,7 +183,8 @@ pub struct ConnectionInfo {
     pub process_name: Option<String>,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct UserSession {
     pub session_id: u32,
@@ -180,7 +195,8 @@ pub struct UserSession {
     pub process_count: u32,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledApp {
     pub hive: String,
@@ -198,7 +214,8 @@ pub struct InstalledApp {
     pub location_hint: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[derive(Serialize, Deserialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct Leftover {
     pub kind: String,
@@ -209,7 +226,8 @@ pub struct Leftover {
     pub key_path: String,
 }
 
-#[derive(Serialize, Clone, Default, Debug)]
+#[derive(Serialize, Clone, Default, Debug, TS)]
+#[ts(export, export_to = "../../src/lib/bindings/")]
 #[serde(rename_all = "camelCase")]
 pub struct CleanupReport {
     pub removed: Vec<String>,

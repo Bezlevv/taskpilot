@@ -2,7 +2,9 @@
   import { settings, resetSettings } from "$lib/settings.svelte";
   import type { TaskbarWidgetKind } from "$lib/settings.svelte";
   import { sys } from "$lib/system.svelte";
-  import { api } from "$lib/api";
+  import { api, errInfo } from "$lib/api";
+  import { check as checkForUpdate, type Update } from "@tauri-apps/plugin-updater";
+  import { relaunch } from "@tauri-apps/plugin-process";
   import { t } from "$lib/i18n.svelte";
   import { toast, toastError } from "$lib/toast.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -49,6 +51,93 @@
   ];
 
   let elevating = $state(false);
+
+  type UpdateState = "idle" | "checking" | "uptodate" | "available" | "downloading" | "ready" | "error";
+  let updateState = $state<UpdateState>("idle");
+  let updateVersion = $state("");
+  let updateError = $state("");
+  let updateProgress = $state<number | null>(null);
+  let pendingUpdate: Update | null = null;
+
+  async function checkUpdates() {
+    updateState = "checking";
+    updateError = "";
+    try {
+      const upd = await checkForUpdate();
+      if (upd) {
+        pendingUpdate = upd;
+        updateVersion = upd.version;
+        updateState = "available";
+      } else {
+        updateState = "uptodate";
+      }
+    } catch (e) {
+      updateState = "error";
+      updateError = errInfo(e).message;
+    }
+  }
+
+  async function installUpdate() {
+    if (!pendingUpdate) return;
+    updateState = "downloading";
+    updateProgress = 0;
+    try {
+      let total = 0;
+      let got = 0;
+      await pendingUpdate.downloadAndInstall((ev) => {
+        if (ev.event === "Started") total = ev.data.contentLength ?? 0;
+        else if (ev.event === "Progress") {
+          got += ev.data.chunkLength;
+          updateProgress = total > 0 ? Math.min(99, Math.round((got / total) * 100)) : null;
+        } else if (ev.event === "Finished") updateProgress = 100;
+      });
+      updateState = "ready";
+      await relaunch();
+    } catch (e) {
+      updateState = "error";
+      updateError = errInfo(e).message;
+    }
+  }
+
+  let replacing = $state(false);
+  let taskmgrReplaced = $state(false);
+  let taskmgrLoaded = $state(false);
+  let taskmgrKey = $state(0);
+
+  async function loadTaskmgrState() {
+    try {
+      taskmgrReplaced = await api.getTaskmgrReplacement();
+    } catch {
+      /* ignore */
+    }
+    taskmgrLoaded = true;
+  }
+
+  async function toggleTaskmgr(v: boolean) {
+    replacing = true;
+    try {
+      const state = await api.setTaskmgrReplacement(v);
+      taskmgrReplaced = state;
+      toast("ok", state ? t("toast.taskmgr_replaced") : t("toast.taskmgr_restored"));
+    } catch (e) {
+      toastError(e);
+    } finally {
+      replacing = false;
+      taskmgrKey++;
+    }
+  }
+
+  async function openLogs() {
+    try {
+      await api.openLogsFolder();
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  $effect(() => {
+    void loadTaskmgrState();
+  });
 
   async function elevate() {
     elevating = true;
@@ -207,6 +296,25 @@
       <div class="faint hint">{t("settings.taskbar_hint")}</div>
     </section>
 
+    <!-- System integration -->
+    <section class="card card-pad">
+      <div class="card-title" style="margin-bottom: 10px"><span class="icon-dot" style="background: var(--c-cpu)"></span>{t("settings.integration")}</div>
+      <div class="switch-row" style="border-top: 0; padding-top: 0">
+        <div style="min-width: 0">
+          <div style="font-weight: 550; color: var(--text)">{t("settings.replace_taskmgr")}</div>
+          <div class="faint" style="font-size: 12px; line-height: 1.5">{t("settings.replace_taskmgr_desc")}</div>
+        </div>
+        {#key taskmgrKey}
+          <Toggle
+            checked={taskmgrReplaced}
+            disabled={replacing || !taskmgrLoaded}
+            label={t("settings.replace_taskmgr")}
+            onchange={toggleTaskmgr}
+          />
+        {/key}
+      </div>
+    </section>
+
     <!-- Admin -->
     <section class="card card-pad">
       <div class="card-title" style="margin-bottom: 10px"><span class="icon-dot" style="background: var(--c-warn)"></span>{t("settings.admin")}</div>
@@ -256,6 +364,48 @@
         <div class="src-row"><span class="faint">{t("settings.src.network")}</span><span>GetIfTable2 (IP Helper API), GetExtendedTcpTable</span></div>
         <div class="src-row"><span class="faint">{t("settings.src.services")}</span><span>SCM API (OpenSCManager / EnumServicesStatusEx)</span></div>
         <div class="src-row"><span class="faint">{t("settings.src.users")}</span><span>WTS API (WTSEnumerateSessions)</span></div>
+      </div>
+
+      <div class="upd-row">
+        <div class="row" style="gap: 8px; flex-wrap: wrap">
+          <button
+            class="btn btn-sm"
+            onclick={checkUpdates}
+            disabled={updateState === "checking" || updateState === "downloading" || updateState === "ready"}
+          >
+            {#if updateState === "checking"}<span class="spinner" style="width: 13px; height: 13px"></span>{/if}
+            <Icon name="refresh" size={13} />
+            {updateState === "checking" ? t("updates.checking") : t("updates.check")}
+          </button>
+          <button class="btn btn-sm btn-ghost" onclick={openLogs}>
+            <Icon name="folder" size={13} /> {t("settings.logs")}
+          </button>
+        </div>
+        {#if updateState === "uptodate"}
+          <div class="upd-msg ok-text"><Icon name="check" size={14} /> {t("updates.uptodate")}</div>
+        {:else if updateState === "available"}
+          <div class="upd-msg">
+            <Icon name="bolt" size={14} />
+            <span>{t("updates.available", { v: updateVersion })}</span>
+            <button class="btn btn-sm btn-primary" onclick={installUpdate}>
+              <Icon name="download" size={13} /> {t("updates.install")}
+            </button>
+          </div>
+        {:else if updateState === "downloading"}
+          <div class="upd-msg">
+            <span class="spinner" style="width: 13px; height: 13px"></span>
+            <span>{t("updates.downloading", { p: updateProgress ?? "…" })}</span>
+          </div>
+          <div class="bar bar-net" style="margin-top: 6px; width: 100%">
+            <i style="width: {updateProgress ?? 15}%"></i>
+          </div>
+        {:else if updateState === "ready"}
+          <div class="upd-msg ok-text">{t("updates.ready")}</div>
+        {:else if updateState === "error"}
+          <div class="upd-msg err-text"><Icon name="alert" size={14} /> {t("updates.error", { e: updateError })}</div>
+        {/if}
+        <div class="faint hint">{t("updates.note")}</div>
+        <div class="faint hint">{t("settings.logs_hint")}</div>
       </div>
     </section>
   </div>
@@ -477,5 +627,21 @@
   .src-row span:last-child {
     text-align: right;
     color: var(--text-dim);
+  }
+  .upd-row {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-start;
+  }
+  .upd-msg {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    flex-wrap: wrap;
   }
 </style>

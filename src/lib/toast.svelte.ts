@@ -1,3 +1,6 @@
+import { error as logError } from "@tauri-apps/plugin-log";
+import { errInfo } from "./api";
+
 export type ToastKind = "ok" | "err" | "info";
 
 export interface Toast {
@@ -22,7 +25,16 @@ export function toast(kind: ToastKind, text: string, ms = 4500) {
   setTimeout(() => dismiss(id), ms);
 }
 
+function logUiError(text: string) {
+  try {
+    void logError(`[ui] ${text}`).catch(() => {});
+  } catch {
+    /* logging unavailable */
+  }
+}
+
 export function toastError(e: unknown) {
-  const text = typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
-  toast("err", text);
+  const info = errInfo(e);
+  logUiError(`(${info.code}) ${info.message}`);
+  toast("err", info.message);
 }

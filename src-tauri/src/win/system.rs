@@ -1,19 +1,18 @@
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::sync::OnceLock;
-use winreg::enums::*;
-use winreg::RegKey;
 use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::Security::{
-    GetTokenInformation, TokenElevation, TokenUser, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER,
+    GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser,
 };
 use windows_sys::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
 use windows_sys::Win32::System::SystemInformation::{
-    GetComputerNameExW, GetLogicalProcessorInformationEx, GetSystemInfo, GetTickCount64,
-    GlobalMemoryStatusEx, ComputerNameDnsHostname, RelationProcessorCore, MEMORYSTATUSEX,
-    SYSTEM_INFO,
+    ComputerNameDnsHostname, GetComputerNameExW, GetLogicalProcessorInformationEx, GetSystemInfo,
+    GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX, RelationProcessorCore, SYSTEM_INFO,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use winreg::RegKey;
+use winreg::enums::*;
 
 use super::types::{MemoryStats, SystemInfo};
 
@@ -72,10 +71,13 @@ fn hostname() -> String {
 }
 
 fn build_system_info() -> SystemInfo {
-    let mut si = SystemInfo::default();
-    si.hostname = hostname();
+    let mut si = SystemInfo {
+        hostname: hostname(),
+        ..Default::default()
+    };
 
-    let mut product = reg_string(CURRENT_VERSION, "ProductName").unwrap_or_else(|| "Windows".into());
+    let mut product =
+        reg_string(CURRENT_VERSION, "ProductName").unwrap_or_else(|| "Windows".into());
     let display_version = reg_string(CURRENT_VERSION, "DisplayVersion").unwrap_or_default();
     let build = reg_string(CURRENT_VERSION, "CurrentBuildNumber").unwrap_or_default();
     let ubr = RegKey::predef(HKEY_LOCAL_MACHINE)

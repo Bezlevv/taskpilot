@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use winreg::enums::*;
 use winreg::{RegKey, RegValue};
 
+use super::error::{AppError, AppResult};
 use super::i18n::{t, tr};
 use super::types::StartupItem;
 
@@ -58,7 +59,9 @@ fn approval_enabled(hive: &str, location: &str, is_32bit: bool, name: &str) -> b
 
 fn decode_sz(bytes: &[u8]) -> String {
     let mut units: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     while units.last() == Some(&0) {
@@ -67,16 +70,15 @@ fn decode_sz(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&units)
 }
 
-fn read_run_entries(
-    hive: &str,
-    is_32bit: bool,
-    label: &str,
-    out: &mut Vec<StartupItem>,
-) {
+fn read_run_entries(hive: &str, is_32bit: bool, label: &str, out: &mut Vec<StartupItem>) {
     let Some(root) = hive_root(hive) else {
         return;
     };
-    let view = if is_32bit { KEY_WOW64_32KEY } else { KEY_WOW64_64KEY };
+    let view = if is_32bit {
+        KEY_WOW64_32KEY
+    } else {
+        KEY_WOW64_64KEY
+    };
     let Ok(key) = root.open_subkey_with_flags(RUN_KEY, KEY_READ | view) else {
         return;
     };
@@ -106,12 +108,7 @@ fn read_run_entries(
     }
 }
 
-fn read_folder_entries(
-    dir: &PathBuf,
-    hive: &str,
-    label: &str,
-    out: &mut Vec<StartupItem>,
-) {
+fn read_folder_entries(dir: &PathBuf, hive: &str, label: &str, out: &mut Vec<StartupItem>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -140,14 +137,39 @@ fn read_folder_entries(
 
 pub fn list_startup() -> Vec<StartupItem> {
     let mut items: Vec<StartupItem> = Vec::new();
-    read_run_entries("HKCU", false, t("Реестр · HKCU", "Registry · HKCU"), &mut items);
-    read_run_entries("HKCU", true, t("Реестр · HKCU (32 бит)", "Registry · HKCU (32-bit)"), &mut items);
-    read_run_entries("HKLM", false, t("Реестр · HKLM", "Registry · HKLM"), &mut items);
-    read_run_entries("HKLM", true, t("Реестр · HKLM (32 бит)", "Registry · HKLM (32-bit)"), &mut items);
+    read_run_entries(
+        "HKCU",
+        false,
+        t("Реестр · HKCU", "Registry · HKCU"),
+        &mut items,
+    );
+    read_run_entries(
+        "HKCU",
+        true,
+        t("Реестр · HKCU (32 бит)", "Registry · HKCU (32-bit)"),
+        &mut items,
+    );
+    read_run_entries(
+        "HKLM",
+        false,
+        t("Реестр · HKLM", "Registry · HKLM"),
+        &mut items,
+    );
+    read_run_entries(
+        "HKLM",
+        true,
+        t("Реестр · HKLM (32 бит)", "Registry · HKLM (32-bit)"),
+        &mut items,
+    );
 
     if let Ok(appdata) = std::env::var("APPDATA") {
         let dir = PathBuf::from(appdata).join(STARTUP_FOLDER_REL);
-        read_folder_entries(&dir, "HKCU", t("Папка автозагрузки", "Startup folder"), &mut items);
+        read_folder_entries(
+            &dir,
+            "HKCU",
+            t("Папка автозагрузки", "Startup folder"),
+            &mut items,
+        );
     }
     if let Ok(program_data) = std::env::var("ProgramData") {
         let dir = PathBuf::from(program_data).join(STARTUP_FOLDER_REL);
@@ -158,7 +180,7 @@ pub fn list_startup() -> Vec<StartupItem> {
             &mut items,
         );
     }
-    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    items.sort_by_key(|a| a.name.to_lowercase());
     items
 }
 
@@ -168,20 +190,21 @@ fn write_approval(
     is_32bit: bool,
     name: &str,
     enabled: bool,
-) -> Result<(), String> {
-    let root = hive_root(hive)
-        .ok_or_else(|| tr("Неизвестный раздел реестра.", "Unknown registry hive."))?;
+) -> AppResult<()> {
+    let root = hive_root(hive).ok_or_else(|| {
+        AppError::invalid(tr("Неизвестный раздел реестра.", "Unknown registry hive."))
+    })?;
     if location != "Run" && location != "StartupFolder" {
-        return Err(tr(
+        return Err(AppError::invalid(tr(
             "Неизвестное расположение автозагрузки.",
             "Unknown startup location.",
-        ));
+        )));
     }
     if name.is_empty() || name.contains('\\') || name.contains('\0') {
-        return Err(tr(
+        return Err(AppError::invalid(tr(
             "Недопустимое имя записи автозагрузки.",
             "Invalid startup entry name.",
-        ));
+        )));
     }
     let path = approval_path(location, is_32bit);
     let (key, _disposition) = root
@@ -203,15 +226,18 @@ fn write_approval(
     Ok(())
 }
 
-fn map_io_err(e: &std::io::Error) -> String {
+fn map_io_err(e: &std::io::Error) -> AppError {
     let code = e.raw_os_error().unwrap_or(0);
     if code == 5 || e.kind() == std::io::ErrorKind::PermissionDenied {
-        tr(
+        AppError::access_denied(tr(
             "Отказано в доступе к реестру. Для записей HKLM запустите TaskPilot от имени администратора.",
             "Registry access denied. Run TaskPilot as administrator to modify HKLM entries.",
-        )
+        ))
     } else {
-        tr(&format!("Ошибка реестра: {}", e), &format!("Registry error: {}", e))
+        AppError::io(tr(
+            &format!("Ошибка реестра: {}", e),
+            &format!("Registry error: {}", e),
+        ))
     }
 }
 
@@ -221,6 +247,6 @@ pub fn set_startup_enabled(
     name: &str,
     is_32bit: bool,
     enabled: bool,
-) -> Result<(), String> {
+) -> AppResult<()> {
     write_approval(hive, location, is_32bit, name, enabled)
 }

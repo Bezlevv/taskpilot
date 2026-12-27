@@ -49,7 +49,7 @@ unsafe fn tcp_v4(out: &mut Vec<ConnectionInfo>) {
     if st != ERROR_INSUFFICIENT_BUFFER || size == 0 {
         return;
     }
-    let mut buf: Vec<u64> = vec![0; (size as usize + 7) / 8 + 1];
+    let mut buf: Vec<u64> = vec![0; (size as usize).div_ceil(8) + 1];
     let mut size2 = (buf.len() * 8) as u32;
     st = GetExtendedTcpTable(
         buf.as_mut_ptr() as *mut c_void,
@@ -101,7 +101,7 @@ unsafe fn tcp_v6(out: &mut Vec<ConnectionInfo>) {
     if st != ERROR_INSUFFICIENT_BUFFER || size == 0 {
         return;
     }
-    let mut buf: Vec<u64> = vec![0; (size as usize + 7) / 8 + 1];
+    let mut buf: Vec<u64> = vec![0; (size as usize).div_ceil(8) + 1];
     let mut size2 = (buf.len() * 8) as u32;
     st = GetExtendedTcpTable(
         buf.as_mut_ptr() as *mut c_void,
@@ -153,7 +153,7 @@ unsafe fn udp_v4(out: &mut Vec<ConnectionInfo>) {
     if st != ERROR_INSUFFICIENT_BUFFER || size == 0 {
         return;
     }
-    let mut buf: Vec<u64> = vec![0; (size as usize + 7) / 8 + 1];
+    let mut buf: Vec<u64> = vec![0; (size as usize).div_ceil(8) + 1];
     let mut size2 = (buf.len() * 8) as u32;
     st = GetExtendedUdpTable(
         buf.as_mut_ptr() as *mut c_void,
@@ -199,7 +199,7 @@ unsafe fn udp_v6(out: &mut Vec<ConnectionInfo>) {
     if st != ERROR_INSUFFICIENT_BUFFER || size == 0 {
         return;
     }
-    let mut buf: Vec<u64> = vec![0; (size as usize + 7) / 8 + 1];
+    let mut buf: Vec<u64> = vec![0; (size as usize).div_ceil(8) + 1];
     let mut size2 = (buf.len() * 8) as u32;
     st = GetExtendedUdpTable(
         buf.as_mut_ptr() as *mut c_void,

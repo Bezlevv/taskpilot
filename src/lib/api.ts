@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AppError,
   CleanupReport,
   ConnectionInfo,
   InstalledApp,
@@ -23,6 +24,10 @@ export const api = {
   setPriority: (pid: number, priority: string) => invoke<void>("set_priority", { pid, priority }),
   getProcessDetails: (pid: number) => invoke<ProcessDetails>("get_process_details", { pid }),
   openFileLocation: (path: string) => invoke<void>("open_file_location", { path }),
+  openLogsFolder: () => invoke<void>("open_logs_folder"),
+  getTaskmgrReplacement: () => invoke<boolean>("get_taskmgr_replacement"),
+  setTaskmgrReplacement: (enable: boolean) =>
+    invoke<boolean>("set_taskmgr_replacement", { enable }),
   getIcons: (paths: string[]) => invoke<Record<string, string>>("get_icons", { paths }),
   getServices: () => invoke<ServiceInfo[]>("get_services"),
   serviceAction: (name: string, action: string, startType?: number | null) =>
@@ -54,8 +59,17 @@ export const api = {
   relaunchElevated: () => invoke<void>("relaunch_elevated"),
 };
 
+export function errInfo(e: unknown): AppError {
+  if (typeof e === "string") return { code: "generic", message: e };
+  if (e && typeof e === "object") {
+    const obj = e as { code?: unknown; message?: unknown };
+    if (typeof obj.message === "string") {
+      return { code: typeof obj.code === "string" ? obj.code : "generic", message: obj.message };
+    }
+  }
+  return { code: "generic", message: String(e) };
+}
+
 export function errText(e: unknown): string {
-  if (typeof e === "string") return e;
-  if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
-  return String(e);
+  return errInfo(e).message;
 }

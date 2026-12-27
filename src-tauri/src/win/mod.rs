@@ -1,7 +1,9 @@
 pub mod apps;
 pub mod connections;
+pub mod error;
 pub mod i18n;
 pub mod icons;
+pub mod integration;
 pub mod pdh;
 pub mod perf;
 pub mod processes;

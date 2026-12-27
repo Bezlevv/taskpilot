@@ -4,21 +4,22 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    GetLastError, ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS,
-    ERROR_SERVICE_ALREADY_RUNNING,
+    ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_SERVICE_ALREADY_RUNNING,
+    GetLastError,
 };
 use windows_sys::Win32::Security::SC_HANDLE;
 use windows_sys::Win32::System::Services::{
-    ChangeServiceConfigW, CloseServiceHandle, ControlService, EnumServicesStatusExW, OpenSCManagerW,
-    OpenServiceW, QueryServiceConfig2W, QueryServiceConfigW, QueryServiceStatusEx, StartServiceW,
-    ENUM_SERVICE_STATUS_PROCESSW, QUERY_SERVICE_CONFIGW, SC_ENUM_PROCESS_INFO,
+    ChangeServiceConfigW, CloseServiceHandle, ControlService, ENUM_SERVICE_STATUS_PROCESSW,
+    EnumServicesStatusExW, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW,
+    QueryServiceConfig2W, QueryServiceConfigW, QueryServiceStatusEx, SC_ENUM_PROCESS_INFO,
     SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SC_STATUS_PROCESS_INFO,
     SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONTROL_STOP,
-    SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
-    SERVICE_START, SERVICE_STATE_ALL, SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP,
-    SERVICE_STOPPED, SERVICE_WIN32,
+    SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
+    SERVICE_STATE_ALL, SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_STOPPED,
+    SERVICE_WIN32, StartServiceW,
 };
 
+use super::error::{AppError, AppResult};
 use super::i18n::tr;
 use super::types::ServiceInfo;
 use super::util::{read_pwstr, to_wide};
@@ -68,7 +69,7 @@ unsafe fn query_start_type(scm: SC_HANDLE, name: &str) -> &'static str {
         &mut needed,
     );
     if ok == 0 && GetLastError() == ERROR_INSUFFICIENT_BUFFER && needed > 0 {
-        cfg = vec![0; (needed as usize + 7) / 8 + 1];
+        cfg = vec![0; (needed as usize).div_ceil(8) + 1];
         ok = QueryServiceConfigW(
             svc,
             cfg.as_mut_ptr() as *mut QUERY_SERVICE_CONFIGW,
@@ -100,7 +101,7 @@ unsafe fn query_start_type(scm: SC_HANDLE, name: &str) -> &'static str {
     result
 }
 
-pub fn list_services() -> Result<Vec<ServiceInfo>, String> {
+pub fn list_services() -> AppResult<Vec<ServiceInfo>> {
     unsafe {
         let scm = OpenSCManagerW(
             std::ptr::null(),
@@ -108,10 +109,16 @@ pub fn list_services() -> Result<Vec<ServiceInfo>, String> {
             SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE,
         );
         if scm == 0 {
-            return Err(tr(
-                &format!("Не удалось открыть диспетчер служб (код Windows {}).", GetLastError()),
-                &format!("Failed to open the service manager (Windows error code {}).", GetLastError()),
-            ));
+            return Err(AppError::io(tr(
+                &format!(
+                    "Не удалось открыть диспетчер служб (код Windows {}).",
+                    GetLastError()
+                ),
+                &format!(
+                    "Failed to open the service manager (Windows error code {}).",
+                    GetLastError()
+                ),
+            )));
         }
         let mut buf: Vec<u64> = vec![0; 256 * 1024 / 8];
         let mut services: Vec<ServiceInfo> = Vec::new();
@@ -140,7 +147,7 @@ pub fn list_services() -> Result<Vec<ServiceInfo>, String> {
             if ok == 0 {
                 let err = GetLastError();
                 if err == ERROR_MORE_DATA {
-                    let words = (needed as usize + 7) / 8 + 1;
+                    let words = (needed as usize).div_ceil(8) + 1;
                     if words > buf.len() {
                         buf = vec![0; words];
                     }
@@ -151,10 +158,10 @@ pub fn list_services() -> Result<Vec<ServiceInfo>, String> {
                 }
                 if services.is_empty() {
                     CloseServiceHandle(scm);
-                    return Err(tr(
+                    return Err(AppError::io(tr(
                         &format!("Ошибка перечисления служб (код Windows {}).", err),
                         &format!("Failed to enumerate services (Windows error code {}).", err),
-                    ));
+                    )));
                 }
                 break;
             }
@@ -171,7 +178,11 @@ pub fn list_services() -> Result<Vec<ServiceInfo>, String> {
                 let st = &e.ServiceStatusProcess;
                 let start_type = query_start_type(scm, &name);
                 services.push(ServiceInfo {
-                    display_name: if display.is_empty() { name.clone() } else { display },
+                    display_name: if display.is_empty() {
+                        name.clone()
+                    } else {
+                        display
+                    },
                     name,
                     state: state_key(st.dwCurrentState).to_string(),
                     start_type: start_type.to_string(),
@@ -184,7 +195,11 @@ pub fn list_services() -> Result<Vec<ServiceInfo>, String> {
             }
         }
         CloseServiceHandle(scm);
-        services.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
+        services.sort_by(|a, b| {
+            a.display_name
+                .to_lowercase()
+                .cmp(&b.display_name.to_lowercase())
+        });
         Ok(services)
     }
 }
@@ -206,20 +221,28 @@ unsafe fn query_state(svc: SC_HANDLE) -> u32 {
     }
 }
 
-unsafe fn wait_for_state(svc: SC_HANDLE, want_running: bool, timeout_secs: u64) -> Result<(), String> {
+unsafe fn wait_for_state(svc: SC_HANDLE, want_running: bool, timeout_secs: u64) -> AppResult<()> {
     let start = Instant::now();
     let limit = Duration::from_secs(timeout_secs);
     loop {
         let st = query_state(svc);
-        let target = if want_running { SERVICE_RUNNING } else { SERVICE_STOPPED };
+        let target = if want_running {
+            SERVICE_RUNNING
+        } else {
+            SERVICE_STOPPED
+        };
         if st == target {
             return Ok(());
         }
         if start.elapsed() > limit {
-            return Err(tr(
+            return Err(AppError::io(tr(
                 &format!(
                     "Служба не перешла в состояние «{}» за {} с.",
-                    if want_running { "Работает" } else { "Остановлена" },
+                    if want_running {
+                        "Работает"
+                    } else {
+                        "Остановлена"
+                    },
                     timeout_secs
                 ),
                 &format!(
@@ -227,15 +250,15 @@ unsafe fn wait_for_state(svc: SC_HANDLE, want_running: bool, timeout_secs: u64) 
                     if want_running { "Running" } else { "Stopped" },
                     timeout_secs
                 ),
-            ));
+            )));
         }
         sleep(Duration::from_millis(150));
     }
 }
 
-fn map_service_err(e: u32, name: &str) -> String {
+fn map_service_err(e: u32, name: &str) -> AppError {
     match e {
-        5 => tr(
+        5 => AppError::access_denied(tr(
             &format!(
                 "Отказано в доступе к службе «{}». Запустите TaskPilot от имени администратора.",
                 name
@@ -244,25 +267,31 @@ fn map_service_err(e: u32, name: &str) -> String {
                 "Access denied for service \"{}\". Run TaskPilot as administrator.",
                 name
             ),
-        ),
-        1060 => tr(
+        )),
+        1060 => AppError::not_found(tr(
             &format!("Служба «{}» не найдена.", name),
             &format!("Service \"{}\" was not found.", name),
-        ),
-        1058 => tr(
+        )),
+        1058 => AppError::invalid(tr(
             "Служба отключена — сначала смените тип запуска на «Вручную» или «Авто».",
             "The service is disabled — change its startup type to Manual or Automatic first.",
-        ),
-        1056 => tr("Служба уже запущена.", "The service is already running."),
-        1062 => tr("Служба уже остановлена.", "The service is already stopped."),
-        _ => tr(
+        )),
+        1056 => AppError::invalid(tr(
+            "Служба уже запущена.",
+            "The service is already running.",
+        )),
+        1062 => AppError::invalid(tr(
+            "Служба уже остановлена.",
+            "The service is already stopped.",
+        )),
+        _ => AppError::io(tr(
             &format!("Ошибка операции со службой (код Windows {}).", e),
             &format!("Service operation failed (Windows error code {}).", e),
-        ),
+        )),
     }
 }
 
-unsafe fn start_service(svc: SC_HANDLE, name: &str) -> Result<(), String> {
+unsafe fn start_service(svc: SC_HANDLE, name: &str) -> AppResult<()> {
     if StartServiceW(svc, 0, std::ptr::null()) == 0 {
         let err = GetLastError();
         if err != ERROR_SERVICE_ALREADY_RUNNING {
@@ -272,7 +301,7 @@ unsafe fn start_service(svc: SC_HANDLE, name: &str) -> Result<(), String> {
     wait_for_state(svc, true, 15)
 }
 
-unsafe fn stop_service(svc: SC_HANDLE, name: &str) -> Result<(), String> {
+unsafe fn stop_service(svc: SC_HANDLE, name: &str) -> AppResult<()> {
     let mut status: SERVICE_STATUS = zeroed();
     if ControlService(svc, SERVICE_CONTROL_STOP, &mut status) == 0 {
         let err = GetLastError();
@@ -284,15 +313,21 @@ unsafe fn stop_service(svc: SC_HANDLE, name: &str) -> Result<(), String> {
     wait_for_state(svc, false, 15)
 }
 
-pub fn service_action(name: &str, action: &str, start_type: Option<u32>) -> Result<String, String> {
+pub fn service_action(name: &str, action: &str, start_type: Option<u32>) -> AppResult<String> {
     let wname = to_wide(name);
     unsafe {
         let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
         if scm == 0 {
-            return Err(tr(
-                &format!("Не удалось открыть диспетчер служб (код Windows {}).", GetLastError()),
-                &format!("Failed to open the service manager (Windows error code {}).", GetLastError()),
-            ));
+            return Err(AppError::io(tr(
+                &format!(
+                    "Не удалось открыть диспетчер служб (код Windows {}).",
+                    GetLastError()
+                ),
+                &format!(
+                    "Failed to open the service manager (Windows error code {}).",
+                    GetLastError()
+                ),
+            )));
         }
         let access = match action {
             "start" => SERVICE_START | SERVICE_QUERY_STATUS,
@@ -301,7 +336,10 @@ pub fn service_action(name: &str, action: &str, start_type: Option<u32>) -> Resu
             "set_start_type" => SERVICE_CHANGE_CONFIG,
             _ => {
                 CloseServiceHandle(scm);
-                return Err(tr("Неизвестное действие со службой.", "Unknown service action."));
+                return Err(AppError::invalid(tr(
+                    "Неизвестное действие со службой.",
+                    "Unknown service action.",
+                )));
             }
         };
         let svc = OpenServiceW(scm, wname.as_ptr(), access);
@@ -311,15 +349,20 @@ pub fn service_action(name: &str, action: &str, start_type: Option<u32>) -> Resu
             return Err(map_service_err(err, name));
         }
         let result = match action {
-            "start" => start_service(svc, name).map(|_| tr("Служба запущена.", "The service has been started.")),
-            "stop" => stop_service(svc, name).map(|_| tr("Служба остановлена.", "The service has been stopped.")),
+            "start" => start_service(svc, name)
+                .map(|_| tr("Служба запущена.", "The service has been started.")),
+            "stop" => stop_service(svc, name)
+                .map(|_| tr("Служба остановлена.", "The service has been stopped.")),
             "restart" => stop_service(svc, name)
                 .and_then(|_| start_service(svc, name))
                 .map(|_| tr("Служба перезапущена.", "The service has been restarted.")),
             "set_start_type" => {
                 let st = start_type.unwrap_or(0);
                 if !(2..=4).contains(&st) {
-                    Err(tr("Недопустимый тип запуска.", "Invalid startup type."))
+                    Err(AppError::invalid(tr(
+                        "Недопустимый тип запуска.",
+                        "Invalid startup type.",
+                    )))
                 } else if ChangeServiceConfigW(
                     svc,
                     SERVICE_NO_CHANGE,

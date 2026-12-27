@@ -19,9 +19,5 @@ pub fn tr(ru: &str, en: &str) -> String {
 }
 
 pub fn t(ru: &'static str, en: &'static str) -> &'static str {
-    if is_en() {
-        en
-    } else {
-        ru
-    }
+    if is_en() { en } else { ru }
 }

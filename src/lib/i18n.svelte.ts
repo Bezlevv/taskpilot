@@ -141,6 +141,7 @@ const pairs: Record<string, [string, string]> = {
   "processes.hint_f": ["поиск", "search"],
   "processes.updated": ["Обновлено {time}", "Updated {time}"],
   "processes.col.process": ["Процесс", "Process"],
+  "processes.col.disk": ["Диск", "Disk"],
   "processes.col.state": ["Состояние", "State"],
   "processes.col.user": ["Пользователь", "User"],
   "processes.running": ["Работает", "Running"],
@@ -606,7 +607,7 @@ const pairs: Record<string, [string, string]> = {
     "Виджет работает как отдельная кликонепрозрачная панель: клики проходят сквозь него к панели задач. Закрытие главного окна закрывает и виджет.",
     "The widget is a separate click-through panel: clicks pass through to the taskbar. Closing the main window also closes the widget.",
   ],
-  "settings.version": ["Версия 0.3.0 · замена диспетчера задач Windows", "Version 0.3.0 · Windows Task Manager replacement"],
+  "settings.version": ["Версия 0.4.0 · замена диспетчера задач Windows", "Version 0.4.0 · Windows Task Manager replacement"],
   "settings.src.processes": ["Процессы", "Processes"],
   "settings.src.cores": ["ЦП и ядра", "CPU and cores"],
   "settings.src.mem": ["Память", "Memory"],
@@ -616,6 +617,37 @@ const pairs: Record<string, [string, string]> = {
   "settings.src.network": ["Сеть", "Network"],
   "settings.src.services": ["Службы", "Services"],
   "settings.src.users": ["Пользователи", "Users"],
+
+  // ---- System integration / replace taskmgr ----
+  "settings.integration": ["Системная интеграция", "System integration"],
+  "settings.replace_taskmgr": ["Заменить стандартный диспетчер задач", "Replace the standard Task Manager"],
+  "settings.replace_taskmgr_desc": [
+    "Запуск taskmgr.exe (Ctrl+Shift+Esc, Ctrl+Alt+Del → «Диспетчер задач», Win+X → «Диспетчер задач») будет открывать TaskPilot. Работает через перенаправление в реестре (Image File Execution Options), как в Process Explorer. Требуются права администратора.",
+    "Launching taskmgr.exe (Ctrl+Shift+Esc, Ctrl+Alt+Del → Task Manager, Win+X → Task Manager) will open TaskPilot instead. Implemented via registry redirection (Image File Execution Options), the same way Process Explorer does it. Administrator rights required.",
+  ],
+  "toast.taskmgr_replaced": ["Стандартный диспетчер задач заменён на TaskPilot.", "The standard Task Manager is now replaced by TaskPilot."],
+  "toast.taskmgr_restored": ["Замена диспетчера задач отключена.", "Task Manager replacement disabled."],
+
+  // ---- Updates / logs ----
+  "updates.title": ["Обновления", "Updates"],
+  "updates.check": ["Проверить обновления", "Check for updates"],
+  "updates.checking": ["Проверка обновлений…", "Checking for updates…"],
+  "updates.uptodate": ["Установлена последняя версия", "You are running the latest version"],
+  "updates.available": ["Доступна версия {v}", "Version {v} is available"],
+  "updates.install": ["Установить и перезапустить", "Install and restart"],
+  "updates.downloading": ["Загрузка обновления… {p}%", "Downloading update… {p}%"],
+  "updates.ready": ["Обновление установлено, перезапуск…", "Update installed, restarting…"],
+  "updates.error": ["Не удалось проверить обновления: {e}", "Failed to check for updates: {e}"],
+  "updates.install_error": ["Ошибка установки обновления: {e}", "Update installation failed: {e}"],
+  "updates.note": [
+    "Обновления скачиваются с GitHub Releases и проверяются по цифровой подписи.",
+    "Updates are downloaded from GitHub Releases and verified with a digital signature.",
+  ],
+  "settings.logs": ["Открыть журнал", "Open logs folder"],
+  "settings.logs_hint": [
+    "Журнал приложения (taskpilot.log) и файл падений (panic.log) хранятся в папке логов TaskPilot.",
+    "Application log (taskpilot.log) and crash file (panic.log) live in the TaskPilot logs folder.",
+  ],
 };
 
 export const messages: Record<Lang, Record<string, string>> = { ru: {}, en: {} };

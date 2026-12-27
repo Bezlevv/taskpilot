@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 
 use windows_sys::Win32::System::RemoteDesktop::{
-    WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW, WTS_SESSION_INFOW,
-    WTSClientName, WTSConnectState, WTSDomainName, WTSUserName,
+    WTS_SESSION_INFOW, WTSClientName, WTSConnectState, WTSDomainName, WTSEnumerateSessionsW,
+    WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
 };
 
 use super::processes;
@@ -34,11 +34,7 @@ unsafe fn query_str(session: u32, class: i32) -> Option<String> {
     }
     let s = read_pwstr(buf);
     WTSFreeMemory(buf as *mut c_void);
-    if s.is_empty() {
-        None
-    } else {
-        Some(s)
-    }
+    if s.is_empty() { None } else { Some(s) }
 }
 
 unsafe fn query_u32(session: u32, class: i32) -> Option<u32> {

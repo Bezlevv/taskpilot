@@ -3,25 +3,32 @@ use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::time::Instant;
 
-use ntapi::ntexapi::{NtQuerySystemInformation, SYSTEM_PROCESS_INFORMATION, SystemProcessInformation};
-use ntapi::ntpsapi::{NtQueryInformationProcess, NtResumeProcess, NtSuspendProcess, PROCESSINFOCLASS};
+use ntapi::ntexapi::{
+    NtQuerySystemInformation, SYSTEM_PROCESS_INFORMATION, SystemProcessInformation,
+};
+use ntapi::ntpsapi::{
+    NtQueryInformationProcess, NtResumeProcess, NtSuspendProcess, PROCESSINFOCLASS,
+};
 use ntapi::winapi::ctypes::c_void as NtVoid;
 use ntapi::winapi::shared::ntdef::UNICODE_STRING;
 use ntapi::winapi::um::winnt::HANDLE as NtHandle;
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
-use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+use windows_sys::Win32::Security::{
+    GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+};
 use windows_sys::Win32::System::Threading::{
-    GetPriorityClass, IsWow64Process, IsWow64Process2, OpenProcess, OpenProcessToken,
-    QueryFullProcessImageNameW, SetPriorityClass, TerminateProcess, ABOVE_NORMAL_PRIORITY_CLASS,
-    BELOW_NORMAL_PRIORITY_CLASS, HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_SUSPEND_RESUME,
-    PROCESS_TERMINATE, REALTIME_PRIORITY_CLASS,
+    ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetPriorityClass,
+    HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, IsWow64Process, IsWow64Process2,
+    NORMAL_PRIORITY_CLASS, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SET_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_TERMINATE, QueryFullProcessImageNameW,
+    REALTIME_PRIORITY_CLASS, SetPriorityClass, TerminateProcess,
 };
 
+use super::error::{AppError, AppResult};
 use super::i18n::{t, tr};
 use super::system;
 use super::types::{ProcessDetails, ProcessInfo};
-use super::util::{access_denied_hint, filetime_to_unix_ms, read_unicode_string};
+use super::util::{filetime_to_unix_ms, read_unicode_string};
 
 const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC0000004u32 as i32;
 const STATUS_BUFFER_TOO_SMALL: i32 = 0xC0000023u32 as i32;
@@ -104,7 +111,7 @@ pub fn raw_list() -> Vec<RawProc> {
                 create_time: *pi.CreateTime.QuadPart(),
                 user_time: *pi.UserTime.QuadPart(),
                 kernel_time: *pi.KernelTime.QuadPart(),
-                base_priority: pi.BasePriority as i32,
+                base_priority: pi.BasePriority,
                 threads: pi.NumberOfThreads,
                 handles: pi.HandleCount,
                 session_id: pi.SessionId,
@@ -133,10 +140,7 @@ pub fn raw_list() -> Vec<RawProc> {
 }
 
 pub fn process_names() -> HashMap<u32, String> {
-    raw_list()
-        .into_iter()
-        .map(|p| (p.pid, p.name))
-        .collect()
+    raw_list().into_iter().map(|p| (p.pid, p.name)).collect()
 }
 
 fn base_priority_key(bp: i32) -> &'static str {
@@ -188,8 +192,13 @@ unsafe fn resolve_identity(pid: u32) -> Identity {
     }
     let mut token: isize = 0;
     if OpenProcessToken(h, TOKEN_QUERY, &mut token) != 0 {
-        id.user = system::token_user_info(token)
-            .map(|(d, u)| if d.is_empty() { u } else { format!("{}\\{}", d, u) });
+        id.user = system::token_user_info(token).map(|(d, u)| {
+            if d.is_empty() {
+                u
+            } else {
+                format!("{}\\{}", d, u)
+            }
+        });
         let mut elev: TOKEN_ELEVATION = zeroed();
         let mut ret = 0u32;
         if GetTokenInformation(
@@ -209,7 +218,7 @@ unsafe fn resolve_identity(pid: u32) -> Identity {
 }
 
 pub struct ProcessSampler {
-    prev: HashMap<u32, (i64, i64)>,
+    prev: HashMap<u32, (i64, i64, i64)>,
     prev_at: Option<Instant>,
     identities: HashMap<(u32, i64), Identity>,
     suspended: HashSet<(u32, i64)>,
@@ -248,25 +257,31 @@ impl ProcessSampler {
             .unwrap_or(0.0);
         let cores = self.cores.max(1) as f64;
 
-        let mut new_prev: HashMap<u32, (i64, i64)> = HashMap::with_capacity(raws.len());
+        let mut new_prev: HashMap<u32, (i64, i64, i64)> = HashMap::with_capacity(raws.len());
         let mut out: Vec<ProcessInfo> = Vec::with_capacity(raws.len());
 
         for r in &raws {
             let cpu_total = r.user_time + r.kernel_time;
+            let io_total = (r.read_bytes.saturating_add(r.write_bytes)).min(i64::MAX as u64) as i64;
             let mut cpu_pct = 0.0f32;
-            if let Some(&(ct, prev_cpu)) = self.prev.get(&r.pid) {
-                if ct == r.create_time && dt_ms > 0.0 {
-                    let delta = (cpu_total - prev_cpu).max(0) as f64;
-                    // 1 ms = 10_000 * 100ns units
-                    let pct = delta / (dt_ms * 10_000.0 * cores) * 100.0;
-                    cpu_pct = pct.clamp(0.0, 100.0) as f32;
-                }
+            let mut disk_bps = 0.0f64;
+            if let Some(&(ct, prev_cpu, prev_io)) = self.prev.get(&r.pid)
+                && ct == r.create_time
+                && dt_ms > 0.0
+            {
+                let delta = (cpu_total - prev_cpu).max(0) as f64;
+                // 1 ms = 10_000 * 100ns units
+                let pct = delta / (dt_ms * 10_000.0 * cores) * 100.0;
+                cpu_pct = pct.clamp(0.0, 100.0) as f32;
+                let io_delta = (io_total - prev_io).max(0) as f64;
+                disk_bps = io_delta / (dt_ms / 1000.0);
             }
             // Idle process kernel time accumulates idle time; report it as 0% like Task Manager does.
             if r.pid == 0 {
                 cpu_pct = 0.0;
+                disk_bps = 0.0;
             }
-            new_prev.insert(r.pid, (r.create_time, cpu_total));
+            new_prev.insert(r.pid, (r.create_time, cpu_total, io_total));
 
             let key = (r.pid, r.create_time);
             let ident = self
@@ -290,6 +305,7 @@ impl ProcessSampler {
                 memory,
                 working_set: r.working_set,
                 private_bytes: r.private_bytes,
+                disk_bps,
                 user: ident.user,
                 threads: r.threads,
                 handles: r.handles,
@@ -306,7 +322,11 @@ impl ProcessSampler {
         self.prev = new_prev;
         self.prev_at = Some(now);
         // Drop stale cache entries (processes that no longer exist).
-        let alive: HashSet<(u32, i64)> = self.prev.iter().map(|(&pid, &(ct, _))| (pid, ct)).collect();
+        let alive: HashSet<(u32, i64)> = self
+            .prev
+            .iter()
+            .map(|(&pid, &(ct, _, _))| (pid, ct))
+            .collect();
         self.identities.retain(|k, _| alive.contains(k));
         self.suspended.retain(|k| alive.contains(k));
 
@@ -314,24 +334,30 @@ impl ProcessSampler {
     }
 }
 
-fn open_error(pid: u32, action_ru: &str, action_en: &str) -> String {
+fn open_error(pid: u32, action_ru: &str, action_en: &str) -> AppError {
     let err = unsafe { GetLastError() };
     if err == ERROR_ACCESS_DENIED {
-        access_denied_hint()
+        AppError::denied()
     } else if err == ERROR_INVALID_PARAMETER {
-        tr(
+        AppError::not_found(tr(
             &format!("Не удалось {}: процесс уже завершён.", action_ru),
             &format!("Failed to {}: the process has already exited.", action_en),
-        )
+        ))
     } else {
-        tr(
-            &format!("Не удалось {} (PID {}). Код ошибки Windows: {}", action_ru, pid, err),
-            &format!("Failed to {} (PID {}). Windows error code: {}", action_en, pid, err),
-        )
+        AppError::io(tr(
+            &format!(
+                "Не удалось {} (PID {}). Код ошибки Windows: {}",
+                action_ru, pid, err
+            ),
+            &format!(
+                "Failed to {} (PID {}). Windows error code: {}",
+                action_en, pid, err
+            ),
+        ))
     }
 }
 
-fn terminate_single(pid: u32) -> Result<(), String> {
+fn terminate_single(pid: u32) -> AppResult<()> {
     unsafe {
         let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
         if h == 0 {
@@ -342,23 +368,29 @@ fn terminate_single(pid: u32) -> Result<(), String> {
         CloseHandle(h);
         if ok == 0 {
             if err == ERROR_ACCESS_DENIED {
-                return Err(access_denied_hint());
+                return Err(AppError::denied());
             }
-            return Err(tr(
-                &format!("Не удалось завершить процесс (PID {}). Код ошибки Windows: {}", pid, err),
-                &format!("Failed to terminate process (PID {}). Windows error code: {}", pid, err),
-            ));
+            return Err(AppError::io(tr(
+                &format!(
+                    "Не удалось завершить процесс (PID {}). Код ошибки Windows: {}",
+                    pid, err
+                ),
+                &format!(
+                    "Failed to terminate process (PID {}). Windows error code: {}",
+                    pid, err
+                ),
+            )));
         }
         Ok(())
     }
 }
 
-pub fn kill_process(pid: u32, tree: bool) -> Result<u32, String> {
+pub fn kill_process(pid: u32, tree: bool) -> AppResult<u32> {
     if pid == 0 || pid == 4 {
-        return Err(tr(
+        return Err(AppError::invalid(tr(
             "Системный процесс (PID 0 или 4) защищён Windows и не может быть завершён.",
             "System process (PID 0 or 4) is protected by Windows and cannot be terminated.",
-        ));
+        )));
     }
     let mut targets: Vec<u32> = Vec::new();
     if tree {
@@ -370,7 +402,12 @@ pub fn kill_process(pid: u32, tree: bool) -> Result<u32, String> {
             }
         }
         // Post-order: children first, root last.
-        fn walk(p: u32, children: &HashMap<u32, Vec<u32>>, visited: &mut HashSet<u32>, out: &mut Vec<u32>) {
+        fn walk(
+            p: u32,
+            children: &HashMap<u32, Vec<u32>>,
+            visited: &mut HashSet<u32>,
+            out: &mut Vec<u32>,
+        ) {
             if !visited.insert(p) {
                 return;
             }
@@ -390,7 +427,7 @@ pub fn kill_process(pid: u32, tree: bool) -> Result<u32, String> {
     }
 
     let mut killed = 0u32;
-    let mut first_err: Option<String> = None;
+    let mut first_err: Option<AppError> = None;
     for &t in &targets {
         match terminate_single(t) {
             Ok(()) => killed += 1,
@@ -402,26 +439,39 @@ pub fn kill_process(pid: u32, tree: bool) -> Result<u32, String> {
         }
     }
     if killed == 0 {
-        Err(first_err.unwrap_or_else(|| tr("Не удалось завершить процесс.", "Failed to terminate the process.")))
+        Err(first_err.unwrap_or_else(|| {
+            AppError::io(tr(
+                "Не удалось завершить процесс.",
+                "Failed to terminate the process.",
+            ))
+        }))
     } else {
         Ok(killed)
     }
 }
 
-pub fn set_suspended(pid: u32, suspend: bool) -> Result<(), String> {
+pub fn set_suspended(pid: u32, suspend: bool) -> AppResult<()> {
     if pid == 0 || pid == 4 {
-        return Err(tr(
+        return Err(AppError::invalid(tr(
             "Системный процесс нельзя приостановить или возобновить.",
             "A system process cannot be suspended or resumed.",
-        ));
+        )));
     }
     unsafe {
         let h = OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid);
         if h == 0 {
             return Err(open_error(
                 pid,
-                if suspend { "приостановить процесс" } else { "возобновить процесс" },
-                if suspend { "suspend process" } else { "resume process" },
+                if suspend {
+                    "приостановить процесс"
+                } else {
+                    "возобновить процесс"
+                },
+                if suspend {
+                    "suspend process"
+                } else {
+                    "resume process"
+                },
             ));
         }
         let status = if suspend {
@@ -431,16 +481,22 @@ pub fn set_suspended(pid: u32, suspend: bool) -> Result<(), String> {
         };
         CloseHandle(h);
         if status < 0 {
-            return Err(tr(
-                &format!("Не удалось изменить состояние процесса (код 0x{:08X}).", status as u32),
-                &format!("Failed to change the process state (code 0x{:08X}).", status as u32),
-            ));
+            return Err(AppError::io(tr(
+                &format!(
+                    "Не удалось изменить состояние процесса (код 0x{:08X}).",
+                    status as u32
+                ),
+                &format!(
+                    "Failed to change the process state (code 0x{:08X}).",
+                    status as u32
+                ),
+            )));
         }
     }
     Ok(())
 }
 
-pub fn set_priority(pid: u32, key: &str) -> Result<(), String> {
+pub fn set_priority(pid: u32, key: &str) -> AppResult<()> {
     let class = match key {
         "idle" => IDLE_PRIORITY_CLASS,
         "below_normal" => BELOW_NORMAL_PRIORITY_CLASS,
@@ -448,13 +504,18 @@ pub fn set_priority(pid: u32, key: &str) -> Result<(), String> {
         "above_normal" => ABOVE_NORMAL_PRIORITY_CLASS,
         "high" => HIGH_PRIORITY_CLASS,
         "realtime" => REALTIME_PRIORITY_CLASS,
-        _ => return Err(tr("Неизвестный уровень приоритета.", "Unknown priority level.")),
+        _ => {
+            return Err(AppError::invalid(tr(
+                "Неизвестный уровень приоритета.",
+                "Unknown priority level.",
+            )));
+        }
     };
     if pid == 0 || pid == 4 {
-        return Err(tr(
+        return Err(AppError::invalid(tr(
             "Нельзя изменить приоритет системного процесса.",
             "Cannot change the priority of a system process.",
-        ));
+        )));
     }
     unsafe {
         let h = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
@@ -466,12 +527,12 @@ pub fn set_priority(pid: u32, key: &str) -> Result<(), String> {
         CloseHandle(h);
         if ok == 0 {
             if err == ERROR_ACCESS_DENIED {
-                return Err(access_denied_hint());
+                return Err(AppError::denied());
             }
-            return Err(tr(
+            return Err(AppError::io(tr(
                 &format!("Не удалось изменить приоритет. Код ошибки Windows: {}", err),
                 &format!("Failed to change the priority. Windows error code: {}", err),
-            ));
+            )));
         }
     }
     Ok(())
@@ -540,17 +601,14 @@ unsafe fn process_arch(h: isize) -> String {
     }
 }
 
-pub fn process_details(pid: u32, gpu_by_pid: &HashMap<u32, f32>) -> Result<ProcessDetails, String> {
+pub fn process_details(pid: u32, gpu_by_pid: &HashMap<u32, f32>) -> AppResult<ProcessDetails> {
     let raws = raw_list();
-    let r = raws
-        .into_iter()
-        .find(|r| r.pid == pid)
-        .ok_or_else(|| {
-            tr(
-                "Процесс не найден — возможно, он уже завершён.",
-                "Process not found — it may have already exited.",
-            )
-        })?;
+    let r = raws.into_iter().find(|r| r.pid == pid).ok_or_else(|| {
+        AppError::not_found(tr(
+            "Процесс не найден — возможно, он уже завершён.",
+            "Process not found — it may have already exited.",
+        ))
+    })?;
 
     let mut d = ProcessDetails {
         pid,

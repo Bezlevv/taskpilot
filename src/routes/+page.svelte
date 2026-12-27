@@ -3,6 +3,7 @@
   import { settings, saveSettings, reloadSettingsFromStorage } from "$lib/settings.svelte";
   import { api, errText } from "$lib/api";
   import { t } from "$lib/i18n.svelte";
+  import { error as logError } from "@tauri-apps/plugin-log";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -22,6 +23,15 @@
     typeof window !== "undefined" &&
     (new URLSearchParams(window.location.search).get("view") === "taskbar" ||
       window.location.hash === "#view=taskbar");
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("error", (e) => {
+      void logError(`[window] ${e.message}`).catch(() => {});
+    });
+    window.addEventListener("unhandledrejection", (e) => {
+      void logError(`[promise] ${String(e.reason)}`).catch(() => {});
+    });
+  }
 
   let tab = $state("overview");
 

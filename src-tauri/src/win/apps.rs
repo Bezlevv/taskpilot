@@ -4,8 +4,9 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use winreg::enums::*;
-use winreg::{RegKey, HKEY};
+use winreg::{HKEY, RegKey};
 
+use super::error::{AppError, AppResult};
 use super::i18n::{t, tr};
 use super::processes;
 use super::types::{CleanupReport, InstalledApp, Leftover};
@@ -45,13 +46,19 @@ fn parse_icon_path(display_icon: &str) -> String {
     }
     let first = s.split(',').next().unwrap_or("");
     let p = first.trim().trim_matches('"');
-    if p.is_empty() || p.to_lowercase().ends_with(".ico") == false && !Path::new(&expand_env(p)).exists() {
+    if p.is_empty() || !p.to_lowercase().ends_with(".ico") && !Path::new(&expand_env(p)).exists() {
         return expand_env(p);
     }
     expand_env(p)
 }
 
-fn collect_from_key(root: &RegKey, flags: u32, hive: &str, hint: &str, out: &mut Vec<InstalledApp>) {
+fn collect_from_key(
+    root: &RegKey,
+    flags: u32,
+    hive: &str,
+    hint: &str,
+    out: &mut Vec<InstalledApp>,
+) {
     let Ok(key) = root.open_subkey_with_flags(UNINSTALL_KEY, flags) else {
         return;
     };
@@ -84,7 +91,8 @@ fn collect_from_key(root: &RegKey, flags: u32, hive: &str, hint: &str, out: &mut
         let version: String = sub.get_value("DisplayVersion").unwrap_or_default();
         let install_location: String = sub.get_value("InstallLocation").unwrap_or_default();
         let uninstall_string: String = sub.get_value("UninstallString").unwrap_or_default();
-        let quiet_uninstall_string: String = sub.get_value("QuietUninstallString").unwrap_or_default();
+        let quiet_uninstall_string: String =
+            sub.get_value("QuietUninstallString").unwrap_or_default();
         let windows_installer: u32 = sub.get_value("WindowsInstaller").unwrap_or(0);
         let estimated_size: u32 = sub.get_value("EstimatedSize").unwrap_or(0);
         let install_date: String = sub.get_value("InstallDate").unwrap_or_default();
@@ -113,12 +121,30 @@ pub fn list_apps() -> Vec<InstalledApp> {
     let mut out = Vec::new();
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    collect_from_key(&hklm, KEY_READ | KEY_WOW64_64KEY, "HKLM64", t("Все пользователи · 64 бит", "All users · 64-bit"), &mut out);
-    collect_from_key(&hklm, KEY_READ | KEY_WOW64_32KEY, "HKLM32", t("Все пользователи · 32 бит", "All users · 32-bit"), &mut out);
-    collect_from_key(&hkcu, KEY_READ | KEY_WOW64_64KEY, "HKCU", t("Текущий пользователь", "Current user"), &mut out);
+    collect_from_key(
+        &hklm,
+        KEY_READ | KEY_WOW64_64KEY,
+        "HKLM64",
+        t("Все пользователи · 64 бит", "All users · 64-bit"),
+        &mut out,
+    );
+    collect_from_key(
+        &hklm,
+        KEY_READ | KEY_WOW64_32KEY,
+        "HKLM32",
+        t("Все пользователи · 32 бит", "All users · 32-bit"),
+        &mut out,
+    );
+    collect_from_key(
+        &hkcu,
+        KEY_READ | KEY_WOW64_64KEY,
+        "HKCU",
+        t("Текущий пользователь", "Current user"),
+        &mut out,
+    );
     let mut seen: HashSet<(String, String)> = HashSet::new();
     out.retain(|a| seen.insert((a.name.to_lowercase(), a.version.to_lowercase())));
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
@@ -131,26 +157,30 @@ fn hive_params(hive: &str) -> Option<(HKEY, u32)> {
     }
 }
 
-fn open_uninstall_subkey(hive: &str, key_id: &str) -> Result<RegKey, String> {
+fn open_uninstall_subkey(hive: &str, key_id: &str) -> AppResult<RegKey> {
     if key_id.is_empty() || key_id.contains('\\') || key_id.contains('\0') {
-        return Err(tr("Некорректный идентификатор приложения.", "Invalid application identifier."));
+        return Err(AppError::invalid(tr(
+            "Некорректный идентификатор приложения.",
+            "Invalid application identifier.",
+        )));
     }
-    let (root_id, view) =
-        hive_params(hive).ok_or_else(|| tr("Неизвестный раздел реестра.", "Unknown registry hive."))?;
+    let (root_id, view) = hive_params(hive).ok_or_else(|| {
+        AppError::invalid(tr("Неизвестный раздел реестра.", "Unknown registry hive."))
+    })?;
     let root = RegKey::predef(root_id);
     let key = root
         .open_subkey_with_flags(UNINSTALL_KEY, KEY_READ | view)
         .map_err(|e| {
-            tr(
+            AppError::io(tr(
                 &format!("Не удалось открыть список установленных программ: {}", e),
                 &format!("Failed to open the installed programs list: {}", e),
-            )
+            ))
         })?;
     key.open_subkey_with_flags(key_id, KEY_READ | view).map_err(|_| {
-        tr(
+        AppError::not_found(tr(
             "Приложение не найдено в списке установленных (возможно, уже удалено).",
             "The application was not found in the installed list (it may have already been removed).",
-        )
+        ))
     })
 }
 
@@ -230,7 +260,7 @@ fn wait_for_descendants(root_pid: u32, deadline: Instant) {
     }
 }
 
-pub fn launch_uninstaller(hive: &str, key_id: &str, quiet: bool) -> Result<String, String> {
+pub fn launch_uninstaller(hive: &str, key_id: &str, quiet: bool) -> AppResult<String> {
     let sub = open_uninstall_subkey(hive, key_id)?;
     let uninstall: String = sub.get_value("UninstallString").unwrap_or_default();
     let quiet_str: String = sub.get_value("QuietUninstallString").unwrap_or_default();
@@ -252,33 +282,36 @@ pub fn launch_uninstaller(hive: &str, key_id: &str, quiet: bool) -> Result<Strin
                 "/norestart".to_string(),
             ];
         } else {
-            return Err(tr(
+            return Err(AppError::unsupported(tr(
                 "У этого приложения нет команды тихого удаления (QuietUninstallString). Снимите галочку «Тихая деинсталляция».",
                 "This application has no silent uninstall command (QuietUninstallString). Uncheck \"Silent uninstall\".",
-            ));
+            )));
         }
     } else {
         if uninstall.trim().is_empty() {
-            return Err(tr(
+            return Err(AppError::unsupported(tr(
                 "Приложение не указало команду удаления (UninstallString).",
                 "The application did not provide an uninstall command (UninstallString).",
-            ));
+            )));
         }
         let (e, a) = split_command(&uninstall);
         exe = e;
         args = a;
     }
     if exe.is_empty() {
-        return Err(tr("Пустая команда удаления.", "Empty uninstall command."));
+        return Err(AppError::invalid(tr(
+            "Пустая команда удаления.",
+            "Empty uninstall command.",
+        )));
     }
 
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(&args);
     let mut child = cmd.spawn().map_err(|e| {
-        tr(
+        AppError::io(tr(
             &format!("Не удалось запустить деинсталлятор «{}»: {}", exe, e),
             &format!("Failed to launch the uninstaller \"{}\": {}", exe, e),
-        )
+        ))
     })?;
     let child_pid = child.id();
     let deadline = Instant::now() + Duration::from_secs(20 * 60);
@@ -287,35 +320,38 @@ pub fn launch_uninstaller(hive: &str, key_id: &str, quiet: bool) -> Result<Strin
             Ok(Some(status)) => {
                 let code = status.code().unwrap_or(-1);
                 if code == 1602 || code == 1223 {
-                    return Err(tr(
+                    return Err(AppError::io(tr(
                         "Деинсталляция отменена пользователем.",
                         "Uninstall was cancelled by the user.",
-                    ));
+                    )));
                 }
                 break;
             }
             Ok(None) => {
                 if Instant::now() > deadline {
                     let _ = child.kill();
-                    return Err(tr(
+                    return Err(AppError::io(tr(
                         "Превышено время ожидания деинсталлятора (20 минут).",
                         "The uninstaller timed out (20 minutes).",
-                    ));
+                    )));
                 }
                 std::thread::sleep(Duration::from_millis(200));
             }
             Err(e) => {
-                return Err(tr(
+                return Err(AppError::io(tr(
                     &format!("Ошибка ожидания деинсталлятора: {}", e),
                     &format!("Error waiting for the uninstaller: {}", e),
-                ))
+                )));
             }
         }
     }
     // Wrapper uninstallers (e.g. NSIS) spawn a temporary copy and exit early — wait for descendants.
     wait_for_descendants(child_pid, deadline);
     std::thread::sleep(Duration::from_millis(800));
-    Ok(tr("Деинсталлятор завершил работу.", "The uninstaller has finished."))
+    Ok(tr(
+        "Деинсталлятор завершил работу.",
+        "The uninstaller has finished.",
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -330,11 +366,52 @@ fn norm(s: &str) -> String {
 }
 
 const GENERIC_TOKENS: &[&str] = &[
-    "x64", "x86", "64", "32", "bit", "bits", "version", "ver", "win", "windows", "for", "the",
-    "of", "and", "beta", "alpha", "rc", "preview", "insider", "stable", "release", "edition",
-    "setup", "installer", "application", "desktop", "client", "suite", "pro", "free", "plus",
-    "home", "personal", "professional", "ultimate", "enterprise", "standard", "latest", "new",
-    "версия", "программа", "приложение", "русская", "русский", "язык", "для",
+    "x64",
+    "x86",
+    "64",
+    "32",
+    "bit",
+    "bits",
+    "version",
+    "ver",
+    "win",
+    "windows",
+    "for",
+    "the",
+    "of",
+    "and",
+    "beta",
+    "alpha",
+    "rc",
+    "preview",
+    "insider",
+    "stable",
+    "release",
+    "edition",
+    "setup",
+    "installer",
+    "application",
+    "desktop",
+    "client",
+    "suite",
+    "pro",
+    "free",
+    "plus",
+    "home",
+    "personal",
+    "professional",
+    "ultimate",
+    "enterprise",
+    "standard",
+    "latest",
+    "new",
+    "версия",
+    "программа",
+    "приложение",
+    "русская",
+    "русский",
+    "язык",
+    "для",
 ];
 
 fn name_keys(name: &str) -> HashSet<String> {
@@ -374,11 +451,33 @@ fn name_keys(name: &str) -> HashSet<String> {
 
 fn publisher_keys(publisher: &str) -> HashSet<String> {
     let mut keys = HashSet::new();
-    let suffixes = ["llc", "inc", "ltd", "corp", "corporation", "gmbh", "limited", "co", "sa", "srl", "ab", "bv", "plc", "company", "technologies", "software", "systems", "international"];
+    let suffixes = [
+        "llc",
+        "inc",
+        "ltd",
+        "corp",
+        "corporation",
+        "gmbh",
+        "limited",
+        "co",
+        "sa",
+        "srl",
+        "ab",
+        "bv",
+        "plc",
+        "company",
+        "technologies",
+        "software",
+        "systems",
+        "international",
+    ];
     let mut tokens: Vec<String> = Vec::new();
     for t in publisher.split(|c: char| !c.is_alphanumeric()) {
         let tl = t.to_lowercase();
-        if tl.is_empty() || suffixes.contains(&tl.as_str()) || tl.chars().all(|c| c.is_ascii_digit()) {
+        if tl.is_empty()
+            || suffixes.contains(&tl.as_str())
+            || tl.chars().all(|c| c.is_ascii_digit())
+        {
             continue;
         }
         tokens.push(norm(&tl));
@@ -387,7 +486,15 @@ fn publisher_keys(publisher: &str) -> HashSet<String> {
         return keys;
     }
     let joined: String = tokens.concat();
-    if joined.len() >= 3 && joined != "microsoft" && joined != "windows" && joined != "google" && joined != "apple" && joined != "intel" && joined != "nvidia" && joined != "amd" {
+    if joined.len() >= 3
+        && joined != "microsoft"
+        && joined != "windows"
+        && joined != "google"
+        && joined != "apple"
+        && joined != "intel"
+        && joined != "nvidia"
+        && joined != "amd"
+    {
         keys.insert(joined);
     }
     // "Microsoft Corporation" -> "microsoft" is useful only as a *parent* dir, not a delete target.
@@ -395,7 +502,10 @@ fn publisher_keys(publisher: &str) -> HashSet<String> {
 }
 
 fn env_path(var: &str) -> Option<PathBuf> {
-    std::env::var(var).ok().filter(|s| !s.is_empty()).map(PathBuf::from)
+    std::env::var(var)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
 }
 
 fn path_size(p: &Path) -> u64 {
@@ -452,9 +562,18 @@ fn trim_lnk(name: &str) -> &str {
 
 fn uninstall_display_path(hive: &str, key_id: &str) -> String {
     match hive {
-        "HKLM32" => format!("HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}", key_id),
-        "HKCU" => format!("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}", key_id),
-        _ => format!("HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}", key_id),
+        "HKLM32" => format!(
+            "HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}",
+            key_id
+        ),
+        "HKCU" => format!(
+            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}",
+            key_id
+        ),
+        _ => format!(
+            "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}",
+            key_id
+        ),
     }
 }
 
@@ -465,7 +584,12 @@ struct LooseRoot {
     temp: bool,
 }
 
-fn scan_fs(name_set: &HashSet<String>, pub_set: &HashSet<String>, install_location: &str, uninstall_string: &str) -> Vec<Leftover> {
+fn scan_fs(
+    name_set: &HashSet<String>,
+    pub_set: &HashSet<String>,
+    install_location: &str,
+    uninstall_string: &str,
+) -> Vec<Leftover> {
     let mut out: Vec<Leftover> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
 
@@ -496,26 +620,44 @@ fn scan_fs(name_set: &HashSet<String>, pub_set: &HashSet<String>, install_locati
     if install_location.is_empty() && !uninstall_string.is_empty() {
         let (exe, _) = split_command(uninstall_string);
         let ep = PathBuf::from(&exe);
-        if let Some(parent) = ep.parent() {
-            if parent.exists() && is_safe_dir_candidate(parent) {
-                add(&mut out, parent, t("Папка установки", "Installation folder"));
-            }
+        if let Some(parent) = ep.parent()
+            && parent.exists()
+            && is_safe_dir_candidate(parent)
+        {
+            add(
+                &mut out,
+                parent,
+                t("Папка установки", "Installation folder"),
+            );
         }
     }
 
     let mut roots: Vec<LooseRoot> = Vec::new();
     if let Some(p) = env_path("ProgramFiles") {
-        roots.push(LooseRoot { dir: p, label: t("Папка установки", "Installation folder"), lnk: false, temp: false });
+        roots.push(LooseRoot {
+            dir: p,
+            label: t("Папка установки", "Installation folder"),
+            lnk: false,
+            temp: false,
+        });
     }
-    if let Some(p) = env_path("ProgramFiles(x86)") {
-        if !roots.iter().any(|r| r.dir == p) {
-            roots.push(LooseRoot { dir: p, label: t("Папка установки", "Installation folder"), lnk: false, temp: false });
-        }
+    if let Some(p) = env_path("ProgramFiles(x86)")
+        && !roots.iter().any(|r| r.dir == p)
+    {
+        roots.push(LooseRoot {
+            dir: p,
+            label: t("Папка установки", "Installation folder"),
+            lnk: false,
+            temp: false,
+        });
     }
     if let Some(p) = env_path("ProgramData") {
         roots.push(LooseRoot {
             dir: p,
-            label: t("Данные приложения (ProgramData)", "Application data (ProgramData)"),
+            label: t(
+                "Данные приложения (ProgramData)",
+                "Application data (ProgramData)",
+            ),
             lnk: false,
             temp: false,
         });
@@ -523,12 +665,25 @@ fn scan_fs(name_set: &HashSet<String>, pub_set: &HashSet<String>, install_locati
     if let Some(p) = env_path("LOCALAPPDATA") {
         roots.push(LooseRoot {
             dir: p.clone(),
-            label: t("Данные и кэш (LocalAppData)", "Data and cache (LocalAppData)"),
+            label: t(
+                "Данные и кэш (LocalAppData)",
+                "Data and cache (LocalAppData)",
+            ),
             lnk: false,
             temp: false,
         });
-        roots.push(LooseRoot { dir: p.join("Programs"), label: t("Папка установки", "Installation folder"), lnk: false, temp: false });
-        roots.push(LooseRoot { dir: p.join("Temp"), label: t("Временные файлы", "Temporary files"), lnk: false, temp: true });
+        roots.push(LooseRoot {
+            dir: p.join("Programs"),
+            label: t("Папка установки", "Installation folder"),
+            lnk: false,
+            temp: false,
+        });
+        roots.push(LooseRoot {
+            dir: p.join("Temp"),
+            label: t("Временные файлы", "Temporary files"),
+            lnk: false,
+            temp: true,
+        });
     }
     if let Some(p) = env_path("APPDATA") {
         roots.push(LooseRoot {
@@ -555,14 +710,29 @@ fn scan_fs(name_set: &HashSet<String>, pub_set: &HashSet<String>, install_locati
     if let Ok(win) = std::env::var("SystemRoot").or_else(|_| std::env::var("windir")) {
         let t_dir = PathBuf::from(win).join("Temp");
         if t_dir.exists() {
-            roots.push(LooseRoot { dir: t_dir, label: t("Временные файлы", "Temporary files"), lnk: false, temp: false });
+            roots.push(LooseRoot {
+                dir: t_dir,
+                label: t("Временные файлы", "Temporary files"),
+                lnk: false,
+                temp: false,
+            });
         }
     }
     if let Some(p) = env_path("USERPROFILE") {
-        roots.push(LooseRoot { dir: p.join("Desktop"), label: t("Ярлык на рабочем столе", "Desktop shortcut"), lnk: true, temp: false });
+        roots.push(LooseRoot {
+            dir: p.join("Desktop"),
+            label: t("Ярлык на рабочем столе", "Desktop shortcut"),
+            lnk: true,
+            temp: false,
+        });
     }
     if let Some(p) = env_path("PUBLIC") {
-        roots.push(LooseRoot { dir: p.join("Desktop"), label: t("Ярлык на рабочем столе", "Desktop shortcut"), lnk: true, temp: false });
+        roots.push(LooseRoot {
+            dir: p.join("Desktop"),
+            label: t("Ярлык на рабочем столе", "Desktop shortcut"),
+            lnk: true,
+            temp: false,
+        });
     }
 
     for root in &roots {
@@ -575,14 +745,20 @@ fn scan_fs(name_set: &HashSet<String>, pub_set: &HashSet<String>, install_locati
             let Some(entry_name) = os_name.to_str() else {
                 continue;
             };
-            let base = if root.lnk { trim_lnk(entry_name) } else { entry_name };
+            let base = if root.lnk {
+                trim_lnk(entry_name)
+            } else {
+                entry_name
+            };
             let n = norm(base);
             if n.is_empty() {
                 continue;
             }
             if root.temp {
                 // Only for temp roots: name contains the app name token.
-                let hit = name_set.iter().any(|k| k.len() >= 5 && n.contains(k.as_str()));
+                let hit = name_set
+                    .iter()
+                    .any(|k| k.len() >= 5 && n.contains(k.as_str()));
                 if hit {
                     add(&mut out, &path, root.label);
                 }
@@ -596,15 +772,16 @@ fn scan_fs(name_set: &HashSet<String>, pub_set: &HashSet<String>, install_locati
                 continue;
             }
             // Vendor\<App> nesting, e.g. %LocalAppData%\Google\Chrome.
-            if path.is_dir() && pub_set.contains(&n) {
-                if let Ok(sub) = fs::read_dir(&path) {
-                    for se in sub.flatten() {
-                        let Some(sub_name) = se.file_name().to_str().map(|s| s.to_string()) else {
-                            continue;
-                        };
-                        if name_set.contains(&norm(&sub_name)) {
-                            add(&mut out, &se.path(), root.label);
-                        }
+            if path.is_dir()
+                && pub_set.contains(&n)
+                && let Ok(sub) = fs::read_dir(&path)
+            {
+                for se in sub.flatten() {
+                    let Some(sub_name) = se.file_name().to_str().map(|s| s.to_string()) else {
+                        continue;
+                    };
+                    if name_set.contains(&norm(&sub_name)) {
+                        add(&mut out, &se.path(), root.label);
                     }
                 }
             }
@@ -613,13 +790,21 @@ fn scan_fs(name_set: &HashSet<String>, pub_set: &HashSet<String>, install_locati
     out
 }
 
-fn scan_registry(hive: &str, key_id: &str, name_set: &HashSet<String>, pub_set: &HashSet<String>) -> Vec<Leftover> {
+fn scan_registry(
+    hive: &str,
+    key_id: &str,
+    name_set: &HashSet<String>,
+    pub_set: &HashSet<String>,
+) -> Vec<Leftover> {
     let mut out: Vec<Leftover> = Vec::new();
     if !key_id.is_empty() && open_uninstall_subkey(hive, key_id).is_ok() {
         out.push(Leftover {
             kind: "registry".into(),
             path: uninstall_display_path(hive, key_id),
-            label: tr("Запись в списке установленных программ", "Installed programs list entry"),
+            label: tr(
+                "Запись в списке установленных программ",
+                "Installed programs list entry",
+            ),
             size_bytes: 0,
             hive: hive.to_string(),
             key_path: format!(r"{}\{}", UNINSTALL_KEY, key_id),
@@ -631,9 +816,22 @@ fn scan_registry(hive: &str, key_id: &str, name_set: &HashSet<String>, pub_set: 
         ("HKLM32", HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY),
     ];
     let reserved = [
-        "microsoft", "windows", "classes", "policies", "wow6432node", "registeredapplications",
-        "clients", "syncrootmanager", "apppaths", "explorer", "mozillaplugins", "nvidia",
-        "intel", "amd", "google", "apple",
+        "microsoft",
+        "windows",
+        "classes",
+        "policies",
+        "wow6432node",
+        "registeredapplications",
+        "clients",
+        "syncrootmanager",
+        "apppaths",
+        "explorer",
+        "mozillaplugins",
+        "nvidia",
+        "intel",
+        "amd",
+        "google",
+        "apple",
     ];
     for (hname, root_id, view) in hives {
         let root = RegKey::predef(root_id);
@@ -654,7 +852,10 @@ fn scan_registry(hive: &str, key_id: &str, name_set: &HashSet<String>, pub_set: 
                 out.push(Leftover {
                     kind: "registry".into(),
                     path: format!("{}\\Software\\{}", display_root, sub_name),
-                    label: tr("Настройки приложения в реестре", "Application registry settings"),
+                    label: tr(
+                        "Настройки приложения в реестре",
+                        "Application registry settings",
+                    ),
                     size_bytes: 0,
                     hive: hname.to_string(),
                     key_path: format!(r"Software\{}", sub_name),
@@ -671,7 +872,10 @@ fn scan_registry(hive: &str, key_id: &str, name_set: &HashSet<String>, pub_set: 
                         out.push(Leftover {
                             kind: "registry".into(),
                             path: format!("{}\\Software\\{}\\{}", display_root, sub_name, child),
-                            label: tr("Настройки приложения в реестре", "Application registry settings"),
+                            label: tr(
+                                "Настройки приложения в реестре",
+                                "Application registry settings",
+                            ),
                             size_bytes: 0,
                             hive: hname.to_string(),
                             key_path: format!(r"Software\{}\{}", sub_name, child),
@@ -709,23 +913,38 @@ pub fn scan_app_leftovers(
 // ---------------------------------------------------------------------------
 
 fn norm_path_string(p: &str) -> String {
-    p.trim().trim_matches('"').replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    p.trim()
+        .trim_matches('"')
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 fn denied_paths() -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     let mut push = |p: PathBuf| v.push(norm_path_string(&p.to_string_lossy()));
     for var in [
-        "SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "PUBLIC",
-        "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "ProgramW6432", "CommonProgramFiles",
+        "SystemRoot",
+        "windir",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+        "PUBLIC",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+        "ProgramW6432",
+        "CommonProgramFiles",
     ] {
-        if let Ok(p) = std::env::var(var) {
-            if !p.is_empty() {
-                let pb = PathBuf::from(&p);
-                push(pb.clone());
-                push(pb.join("System32"));
-                push(pb.join("SysWOW64"));
-            }
+        if let Ok(p) = std::env::var(var)
+            && !p.is_empty()
+        {
+            let pb = PathBuf::from(&p);
+            push(pb.clone());
+            push(pb.join("System32"));
+            push(pb.join("SysWOW64"));
         }
     }
     if let Ok(la) = std::env::var("LOCALAPPDATA") {
@@ -733,17 +952,35 @@ fn denied_paths() -> Vec<String> {
         push(PathBuf::from(&la).join("Temp"));
     }
     if let Ok(up) = std::env::var("USERPROFILE") {
-        for sub in ["Desktop", "Documents", "Downloads", "AppData", "AppData\\Local", "AppData\\Roaming", "AppData\\Local\\Temp"] {
+        for sub in [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "AppData",
+            "AppData\\Local",
+            "AppData\\Roaming",
+            "AppData\\Local\\Temp",
+        ] {
             push(PathBuf::from(&up).join(sub));
         }
     }
     if let Ok(pd) = std::env::var("ProgramData") {
-        for sub in ["Microsoft", "Microsoft\\Windows", "Microsoft\\Windows\\Start Menu", "Microsoft\\Windows\\Start Menu\\Programs"] {
+        for sub in [
+            "Microsoft",
+            "Microsoft\\Windows",
+            "Microsoft\\Windows\\Start Menu",
+            "Microsoft\\Windows\\Start Menu\\Programs",
+        ] {
             push(PathBuf::from(&pd).join(sub));
         }
     }
     if let Ok(ad) = std::env::var("APPDATA") {
-        for sub in ["Microsoft", "Microsoft\\Windows", "Microsoft\\Windows\\Start Menu", "Microsoft\\Windows\\Start Menu\\Programs"] {
+        for sub in [
+            "Microsoft",
+            "Microsoft\\Windows",
+            "Microsoft\\Windows\\Start Menu",
+            "Microsoft\\Windows\\Start Menu\\Programs",
+        ] {
             push(PathBuf::from(&ad).join(sub));
         }
     }
@@ -766,88 +1003,102 @@ fn is_safe_dir_candidate(p: &Path) -> bool {
         return false;
     }
     let s = norm_path_string(&p.to_string_lossy());
-    if denied_paths().contains(&s) {
-        return false;
-    }
-    true
+    !denied_paths().contains(&s)
 }
 
-fn cleanup_dir(path: &str) -> Result<u64, String> {
+fn cleanup_dir(path: &str) -> AppResult<u64> {
     let p = PathBuf::from(path);
     if !is_safe_dir_candidate(&p) {
-        return Err(tr(
+        return Err(AppError::invalid(tr(
             "Путь вне разрешённых папок — удаление отклонено.",
             "Path is outside the allowed folders — deletion denied.",
-        ));
+        )));
     }
     if fs::symlink_metadata(&p).is_err() {
         return Ok(0);
     }
-    let meta = fs::symlink_metadata(&p).map_err(|e| e.to_string())?;
+    let meta = fs::symlink_metadata(&p).map_err(|e| AppError::io(e.to_string()))?;
     if meta.file_type().is_symlink() {
-        return Err(tr(
+        return Err(AppError::invalid(tr(
             "Папка является символической ссылкой — пропущено.",
             "The folder is a symbolic link — skipped.",
-        ));
+        )));
     }
     let size = path_size(&p);
     fs::remove_dir_all(&p).map_err(|e| {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
-            tr(
+            AppError::access_denied(tr(
                 "Отказано в доступе (возможно, файлы заняты запущенным приложением или нужны права администратора)",
                 "Access denied (files may be in use by a running application or administrator rights are required)",
-            )
+            ))
         } else {
-            tr(
+            AppError::io(tr(
                 &format!("{} (возможно, файлы заняты запущенным приложением)", e),
                 &format!("{} (files may be in use by a running application)", e),
-            )
+            ))
         }
     })?;
     Ok(size)
 }
 
-fn cleanup_file(path: &str) -> Result<u64, String> {
+fn cleanup_file(path: &str) -> AppResult<u64> {
     let p = PathBuf::from(path);
     if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err(tr("Недопустимый путь файла.", "Invalid file path."));
+        return Err(AppError::invalid(tr(
+            "Недопустимый путь файла.",
+            "Invalid file path.",
+        )));
     }
     if fs::symlink_metadata(&p).is_err() {
         return Ok(0);
     }
     let norm_p = norm_path_string(path);
     let is_lnk = norm_p.ends_with(".lnk");
-    let in_temp = ["TEMP", "TMP"].iter().any(|v| std::env::var(v).map(|t| norm_path_string(&t)).ok().map(|t| {
-        let parent = p.parent().map(|x| norm_path_string(&x.to_string_lossy())).unwrap_or_default();
-        !t.is_empty() && (parent == t || parent.starts_with(&(t + "\\")))
-    }).unwrap_or(false))
-        || std::env::var("SystemRoot").or_else(|_| std::env::var("windir")).map(|w| {
+    let in_temp = ["TEMP", "TMP"].iter().any(|v| {
+        std::env::var(v)
+            .map(|t| norm_path_string(&t))
+            .ok()
+            .map(|t| {
+                let parent = p
+                    .parent()
+                    .map(|x| norm_path_string(&x.to_string_lossy()))
+                    .unwrap_or_default();
+                !t.is_empty() && (parent == t || parent.starts_with(&(t + "\\")))
+            })
+            .unwrap_or(false)
+    }) || std::env::var("SystemRoot")
+        .or_else(|_| std::env::var("windir"))
+        .map(|w| {
             let t = norm_path_string(&PathBuf::from(w).join("Temp").to_string_lossy());
-            let parent = p.parent().map(|x| norm_path_string(&x.to_string_lossy())).unwrap_or_default();
+            let parent = p
+                .parent()
+                .map(|x| norm_path_string(&x.to_string_lossy()))
+                .unwrap_or_default();
             parent == t
-        }).unwrap_or(false);
+        })
+        .unwrap_or(false);
     if !is_lnk && !in_temp {
-        return Err(tr(
+        return Err(AppError::invalid(tr(
             "Файл не является ярлыком или временным файлом — удаление отклонено.",
             "The file is neither a shortcut nor a temporary file — deletion denied.",
-        ));
+        )));
     }
     let size = fs::symlink_metadata(&p).map(|m| m.len()).unwrap_or(0);
     fs::remove_file(&p).map_err(|e| {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
-            tr(
+            AppError::access_denied(tr(
                 "Отказано в доступе (файл занят или нужны права администратора)",
                 "Access denied (the file is in use or administrator rights are required)",
-            )
+            ))
         } else {
-            e.to_string()
+            AppError::io(e.to_string())
         }
     })?;
     Ok(size)
 }
 
-fn cleanup_registry(hive: &str, key_path: &str) -> Result<u64, String> {
-    let invalid = || tr("Недопустимый путь реестра.", "Invalid registry path.");
+fn cleanup_registry(hive: &str, key_path: &str) -> AppResult<u64> {
+    let invalid = || AppError::invalid(tr("Недопустимый путь реестра.", "Invalid registry path."));
     if key_path.contains('\0') || key_path.contains("..") {
         return Err(invalid());
     }
@@ -859,25 +1110,36 @@ fn cleanup_registry(hive: &str, key_path: &str) -> Result<u64, String> {
     let uninstall_prefix = "software\\microsoft\\windows\\currentversion\\uninstall\\";
     let is_uninstall_entry = lower.starts_with(uninstall_prefix) && segments.len() == 6;
     let reserved = [
-        "microsoft", "windows", "classes", "policies", "wow6432node", "registeredapplications",
-        "clients", "syncrootmanager", "apppaths", "explorer",
+        "microsoft",
+        "windows",
+        "classes",
+        "policies",
+        "wow6432node",
+        "registeredapplications",
+        "clients",
+        "syncrootmanager",
+        "apppaths",
+        "explorer",
     ];
     let mut is_app_key = false;
     if !is_uninstall_entry {
         if segments[0].to_lowercase() != "software" {
-            return Err(tr(
+            return Err(AppError::invalid(tr(
                 "Удалять можно только ключи в разделе Software.",
                 "Only keys under Software can be deleted.",
-            ));
+            )));
         }
         if segments.len() == 2 || segments.len() == 3 {
             let a = segments[1].to_lowercase();
-            let b = segments.get(2).map(|s| s.to_lowercase()).unwrap_or_default();
+            let b = segments
+                .get(2)
+                .map(|s| s.to_lowercase())
+                .unwrap_or_default();
             let protected = || {
-                tr(
+                AppError::invalid(tr(
                     "Защищённый системный раздел реестра — удаление отклонено.",
                     "Protected system registry section — deletion denied.",
-                )
+                ))
             };
             if reserved.contains(&a.as_str()) && a != "wow6432node" {
                 return Err(protected());
@@ -887,63 +1149,61 @@ fn cleanup_registry(hive: &str, key_path: &str) -> Result<u64, String> {
             }
             is_app_key = true;
         } else {
-            return Err(tr(
+            return Err(AppError::invalid(tr(
                 "Слишком глубокий путь реестра — удаление отклонено.",
                 "Registry path is too deep — deletion denied.",
-            ));
+            )));
         }
     }
     if !is_uninstall_entry && !is_app_key {
-        return Err(tr(
+        return Err(AppError::invalid(tr(
             "Недопустимый путь реестра — удаление отклонено.",
             "Invalid registry path — deletion denied.",
-        ));
+        )));
     }
 
     let (root_id, view) = match hive {
         "HKCU" => (HKEY_CURRENT_USER, KEY_WOW64_64KEY),
         "HKLM" | "HKLM64" => (HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY),
         "HKLM32" => (HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY),
-        _ => return Err(tr("Неизвестный раздел реестра.", "Unknown registry hive.")),
+        _ => {
+            return Err(AppError::invalid(tr(
+                "Неизвестный раздел реестра.",
+                "Unknown registry hive.",
+            )));
+        }
     };
     let root = RegKey::predef(root_id);
     let (parent_path, child) = match key_path.rsplit_once('\\') {
         Some((p, c)) => (p, c),
         None => return Err(invalid()),
     };
-    let map_err = |e: std::io::Error| {
+    let map_err = |e: std::io::Error| -> Option<AppError> {
         let code = e.raw_os_error().unwrap_or(0);
-        if code == 5 || e.kind() == std::io::ErrorKind::PermissionDenied {
-            tr(
+        if code == 2 {
+            None
+        } else if code == 5 || e.kind() == std::io::ErrorKind::PermissionDenied {
+            Some(AppError::access_denied(tr(
                 "Отказано в доступе к реестру — нужны права администратора",
                 "Registry access denied — administrator rights are required",
-            )
-        } else if code == 2 {
-            String::new()
+            )))
         } else {
-            e.to_string()
+            Some(AppError::io(e.to_string()))
         }
     };
     let parent = match root.open_subkey_with_flags(parent_path, KEY_READ | KEY_WRITE | view) {
         Ok(k) => k,
-        Err(e) => {
-            let m = map_err(e);
-            if m.is_empty() {
-                return Ok(0); // parent missing → nothing to delete
-            }
-            return Err(m);
-        }
+        Err(e) => match map_err(e) {
+            None => return Ok(0), // parent missing → nothing to delete
+            Some(er) => return Err(er),
+        },
     };
     match parent.delete_subkey_all(child) {
         Ok(()) => Ok(0),
-        Err(e) => {
-            let m = map_err(e);
-            if m.is_empty() {
-                Ok(0)
-            } else {
-                Err(m)
-            }
-        }
+        Err(e) => match map_err(e) {
+            None => Ok(0),
+            Some(er) => Err(er),
+        },
     }
 }
 
@@ -954,14 +1214,17 @@ pub fn cleanup_leftovers(items: Vec<Leftover>) -> CleanupReport {
             "dir" => cleanup_dir(&it.path),
             "file" => cleanup_file(&it.path),
             "registry" => cleanup_registry(&it.hive, &it.key_path),
-            _ => Err(tr("Неизвестный тип остатка.", "Unknown leftover type.")),
+            _ => Err(AppError::invalid(tr(
+                "Неизвестный тип остатка.",
+                "Unknown leftover type.",
+            ))),
         };
         match res {
             Ok(freed) => {
                 report.freed_bytes += freed;
                 report.removed.push(it.path.clone());
             }
-            Err(e) => report.failed.push(format!("{}: {}", it.path, e)),
+            Err(e) => report.failed.push(format!("{}: {}", it.path, e.message)),
         }
     }
     report

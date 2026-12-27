@@ -2,7 +2,10 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 
 pub fn to_wide(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    OsStr::new(s)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 pub unsafe fn read_pwstr(ptr: *const u16) -> String {

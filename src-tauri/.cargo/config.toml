@@ -1,0 +1,3 @@
+[env]
+# ts-rs: JSON delivers 64-bit integers as plain JS numbers, generate `number` instead of `bigint`.
+TS_RS_LARGE_INT = "number"
